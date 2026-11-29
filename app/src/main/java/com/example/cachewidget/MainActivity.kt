@@ -838,7 +838,7 @@ class MainActivity : AppCompatActivity() {
             // Плавное затухание перед удалением
             view.animate()
                 .alpha(0f)
-                .setDuration(200)
+                .setDuration(150)
                 .withEndAction {
                     try { windowManager.removeView(view) } catch (_: Exception) {}
                 }
