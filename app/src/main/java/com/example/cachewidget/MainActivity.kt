@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity() {
     private var permissionGuideActive = false
     private var currentPermissionStep = -1
 
-    // Инструкцию про «ограниченные настройки» показываем один раз за запуск приложения
+    // Инструкцию про «ограниченные настройки» показываем один раз, дальше — короткая подсказка
     private var restrictedHintShown = false
 
     private var overlayView: LinearLayout? = null
@@ -249,7 +249,7 @@ class MainActivity : AppCompatActivity() {
             // Android 13+: для приложений, установленных не из магазина,
             // тумблер доступности заблокирован, пока пользователь не подтвердит
             // «Разрешить ограниченные настройки» на странице приложения
-            if (Build.VERSION.SDK_INT >= 33 && isSideloaded() && !restrictedHintShown) list.add(3)
+            if (Build.VERSION.SDK_INT >= 33 && isSideloaded()) list.add(3)
             list.add(1)
         }
         if (!Settings.canDrawOverlays(this)) list.add(2)
@@ -261,27 +261,32 @@ class MainActivity : AppCompatActivity() {
         when (step) {
             0 -> startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             3 -> {
-                restrictedHintShown = true
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("Одна настройка требует подтверждения")
-                    .setMessage(
-                        "Android блокирует службу доступности для приложений, установленных вручную. " +
-                        "На открывшейся странице нашего приложения:\n\n" +
-                        "1. Нажмите ⋮ в правом верхнем углу\n" +
-                        "2. Выберите «Разрешить ограниченные настройки»\n" +
-                        "3. Подтвердите отпечатком пальца или PIN\n" +
-                        "4. Вернитесь назад — доступность откроется автоматически"
-                    )
-                    .setPositiveButton("Открыть страницу") { _, _ ->
-                        startActivity(
-                            Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:$packageName")
-                            )
+                if (restrictedHintShown) {
+                    reopenRestrictedStep()
+                } else {
+                    restrictedHintShown = true
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("Одна настройка требует подтверждения")
+                        .setMessage(
+                            "Android блокирует службу доступности для приложений, установленных вручную. " +
+                            "На открывшейся странице нашего приложения:\n\n" +
+                            "1. Нажмите ⋮ в правом верхнем углу\n" +
+                            "2. Выберите «Разрешить ограниченные настройки»\n" +
+                            "3. Подтвердите отпечатком пальца или PIN\n\n" +
+                            "Если пункта в меню нет — вернитесь назад: я снова открою страницу, " +
+                            "со второго захода он появится."
                         )
-                    }
-                    .setNegativeButton("Пропустить", null)
-                    .show()
+                        .setPositiveButton("Открыть страницу") { _, _ ->
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:$packageName")
+                                )
+                            )
+                        }
+                        .setNegativeButton("Пропустить", null)
+                        .show()
+                }
             }
             1 -> {
                 val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
@@ -300,6 +305,32 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         }
+    }
+
+    /**
+     * Пункт «Разрешить ограниченные настройки» в меню ⋮ появляется не с первого
+     * открытия страницы приложения. Если пользователь вернулся без подтверждения —
+     * снова открываем страницу: со второго-третьего захода пункт уже на месте.
+     */
+    private fun reopenRestrictedStep() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Пункт в меню ⋮ не появился?")
+            .setMessage(
+                "Так устроен Android: меню ⋮ с пунктом «Разрешить ограниченные настройки» " +
+                "появляется не с первого открытия страницы.\n\n" +
+                "Нажмите кнопку — я снова открою страницу приложения, " +
+                "теперь пункт должен быть на месте."
+            )
+            .setPositiveButton("Открыть ещё раз") { _, _ ->
+                startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }
+            .setNegativeButton("Пропустить", null)
+            .show()
     }
 
     // Приложение установлено не из Google Play (по источнику установки)
@@ -505,6 +536,10 @@ class MainActivity : AppCompatActivity() {
             } else if (next != currentPermissionStep) {
                 Toast.makeText(this, "Отлично! Теперь следующее разрешение", Toast.LENGTH_SHORT).show()
                 openPermissionStep(next)
+            } else if (next == 3) {
+                // Вернулись со страницы приложения, но подтверждение ещё не сделано —
+                // не перепрыгиваем к доступности с серым тумблером, а открываем страницу заново
+                reopenRestrictedStep()
             }
         }
 
