@@ -86,6 +86,9 @@ class MainActivity : AppCompatActivity() {
     private var permissionGuideActive = false
     private var currentPermissionStep = -1
 
+    // Инструкцию про «ограниченные настройки» показываем один раз за запуск приложения
+    private var restrictedHintShown = false
+
     private var overlayView: LinearLayout? = null
     private var overlayText: TextView? = null
 
@@ -237,11 +240,18 @@ class MainActivity : AppCompatActivity() {
 
     // --- Пошаговый проводник по разрешениям ---
 
-    // Список недостающих разрешений: 0 — статистика, 1 — доступность, 2 — поверх окон
+    // Список недостающих разрешений:
+    // 0 — статистика, 3 — разблокировка «ограниченных настроек», 1 — доступность, 2 — поверх окон
     private fun missingPermissions(): List<Int> {
         val list = mutableListOf<Int>()
         if (!hasUsageAccess()) list.add(0)
-        if (!isAccessibilityEnabled()) list.add(1)
+        if (!isAccessibilityEnabled()) {
+            // Android 13+: для приложений, установленных не из магазина,
+            // тумблер доступности заблокирован, пока пользователь не подтвердит
+            // «Разрешить ограниченные настройки» на странице приложения
+            if (Build.VERSION.SDK_INT >= 33 && isSideloaded() && !restrictedHintShown) list.add(3)
+            list.add(1)
+        }
         if (!Settings.canDrawOverlays(this)) list.add(2)
         return list
     }
@@ -250,6 +260,29 @@ class MainActivity : AppCompatActivity() {
         currentPermissionStep = step
         when (step) {
             0 -> startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            3 -> {
+                restrictedHintShown = true
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Одна настройка требует подтверждения")
+                    .setMessage(
+                        "Android блокирует службу доступности для приложений, установленных вручную. " +
+                        "На открывшейся странице нашего приложения:\n\n" +
+                        "1. Нажмите ⋮ в правом верхнем углу\n" +
+                        "2. Выберите «Разрешить ограниченные настройки»\n" +
+                        "3. Подтвердите отпечатком пальца или PIN\n" +
+                        "4. Вернитесь назад — доступность откроется автоматически"
+                    )
+                    .setPositiveButton("Открыть страницу") { _, _ ->
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                    }
+                    .setNegativeButton("Пропустить", null)
+                    .show()
+            }
             1 -> {
                 val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                     putExtra(
@@ -266,6 +299,21 @@ class MainActivity : AppCompatActivity() {
                     Uri.parse("package:$packageName")
                 )
             )
+        }
+    }
+
+    // Приложение установлено не из Google Play (по источнику установки)
+    private fun isSideloaded(): Boolean {
+        return try {
+            val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                packageManager.getInstallSourceInfo(packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getInstallerPackageName(packageName)
+            }
+            installer != "com.android.vending"
+        } catch (_: Exception) {
+            true
         }
     }
 
@@ -286,7 +334,7 @@ class MainActivity : AppCompatActivity() {
                 appendLine("$mark  $name")
             }
             appendLine()
-            append("Сейчас открою каждую настройку по очереди — просто включайте тумблеры и возвращайтесь назад.")
+            append("Сейчас открою каждую настройку по очереди — просто включайте тумблеры и возвращайтесь назад. Если тумблер доступности окажется серым, на странице приложения нажмите ⋮ → «Разрешить ограниченные настройки».")
         }
 
         MaterialAlertDialogBuilder(this)
