@@ -89,8 +89,8 @@ class ClearCacheAccessibilityService : AccessibilityService() {
                         Logger.log(this, Logger.Level.INFO, "Сервис: кэш очищен, возвращаюсь назад")
                         manualStage = 0
                         // Возвращаемся на страницу приложения
-                        handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 250)
-                    }, 700)
+                        handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 200)
+                    }, 500)
                 }
             }
         }
@@ -98,12 +98,12 @@ class ClearCacheAccessibilityService : AccessibilityService() {
 
     private fun finishApp() {
         currentTask = null
-        handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 300)
-        handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 700)
+        handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 250)
+        handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 550)
         handler.postDelayed({
             Logger.log(this, Logger.Level.INFO, "Сервис: приложение обработано, передаю управление в Activity")
             sendBroadcast(Intent(ACTION_CLEAR_NEXT).setPackage(packageName))
-        }, 1100)
+        }, 900)
     }
 
     private fun clickAny(root: AccessibilityNodeInfo, texts: List<String>): Boolean {
