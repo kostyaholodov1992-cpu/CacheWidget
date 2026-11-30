@@ -82,6 +82,10 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingClear = false
 
+    // Пошаговый проводник по разрешениям
+    private var permissionGuideActive = false
+    private var currentPermissionStep = -1
+
     private var overlayView: LinearLayout? = null
     private var overlayText: TextView? = null
 
@@ -181,6 +185,9 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
+        // Пошаговый проводник по разрешениям
+        if (missingPermissions().isNotEmpty()) startPermissionGuide()
+
         updateStorageStats()
         updateCacheStats()
 
@@ -226,6 +233,71 @@ class MainActivity : AppCompatActivity() {
 
         // Дальше — обычный путь очистки со всеми проверками разрешений
         startClearing()
+    }
+
+    // --- Пошаговый проводник по разрешениям ---
+
+    // Список недостающих разрешений: 0 — статистика, 1 — доступность, 2 — поверх окон
+    private fun missingPermissions(): List<Int> {
+        val list = mutableListOf<Int>()
+        if (!hasUsageAccess()) list.add(0)
+        if (!isAccessibilityEnabled()) list.add(1)
+        if (!Settings.canDrawOverlays(this)) list.add(2)
+        return list
+    }
+
+    private fun openPermissionStep(step: Int) {
+        currentPermissionStep = step
+        when (step) {
+            0 -> startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            1 -> {
+                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                    putExtra(
+                        Intent.EXTRA_COMPONENT_NAME,
+                        ComponentName(packageName, ClearCacheAccessibilityService::class.java.name)
+                    )
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+            }
+            2 -> startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        }
+    }
+
+    /**
+     * Показывает диалог с описанием всех разрешений и запускает
+     * пошаговый проводник: каждый возврат в приложение открывает следующую настройку.
+     */
+    private fun startPermissionGuide() {
+        val names = listOf(
+            "Доступ к данным об использовании — чтобы видеть размер кэша приложений",
+            "Служба доступности — чтобы автоматически нажимать «Очистить кэш»",
+            "Поверх других окон — чтобы показывать прогресс очистки"
+        )
+        val missing = missingPermissions()
+        val text = buildString {
+            names.forEachIndexed { i, name ->
+                val mark = if (i in missing) "✕" else "✓"
+                appendLine("$mark  $name")
+            }
+            appendLine()
+            append("Сейчас открою каждую настройку по очереди — просто включайте тумблеры и возвращайтесь назад.")
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Нужны разрешения")
+            .setMessage(text)
+            .setPositiveButton("Начать") { _, _ ->
+                permissionGuideActive = true
+                missing.firstOrNull()?.let { openPermissionStep(it) }
+            }
+            .setNegativeButton("Позже", null)
+            .show()
     }
 
     // --- Меню и тема ---
@@ -374,6 +446,18 @@ class MainActivity : AppCompatActivity() {
             pendingClear = false
             Toast.makeText(this, "Разрешение получено, начинаю очистку", Toast.LENGTH_SHORT).show()
             doStartClearing()
+        } else if (permissionGuideActive) {
+            // Пошаговый проводник: после возврата из настроек проверяем и открываем следующее
+            val next = missingPermissions().firstOrNull()
+            if (next == null) {
+                permissionGuideActive = false
+                currentPermissionStep = -1
+                Toast.makeText(this, "Все разрешения выданы! Запускаю скан", Toast.LENGTH_SHORT).show()
+                scanApps()
+            } else if (next != currentPermissionStep) {
+                Toast.makeText(this, "Отлично! Теперь следующее разрешение", Toast.LENGTH_SHORT).show()
+                openPermissionStep(next)
+            }
         }
 
         // Если активити была жива и getIntent ещё содержит команду — обрабатываем
@@ -693,13 +777,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopClearing(silent: Boolean = false) {
+        val wasRunning = ClearCacheAccessibilityService.isRunning
         handler.removeCallbacksAndMessages(null)
         token++
         ClearCacheAccessibilityService.isRunning = false
         ClearCacheAccessibilityService.currentTask = null
         pendingClear = false
+        permissionGuideActive = false
         hideOverlay()
-        if (!silent) {
+        if (!silent && wasRunning) {
+            // Логируем остановку только если очистка действительно шла:
+            // повторные вызовы после завершения больше не шумят в журнале
             Logger.log(this, Logger.Level.WARN, "Очистка остановлена пользователем")
             if (freedTotal > 0) {
                 Logger.log(this, Logger.Level.INFO, "До остановки успели освободить: ${formatGb(freedTotal)}")
