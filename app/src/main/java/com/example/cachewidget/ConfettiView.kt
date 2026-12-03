@@ -3,6 +3,7 @@ package com.example.cachewidget
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -13,36 +14,52 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Полноэкранный салют: цветные круги выстреливают из центра экрана,
- * медленно расползаются, опускаются и тают. Слой самоудаляется по окончании,
- * касания не перехватывает.
+ * ГИБРИДНАЯ версия: сначала 2 секунды показывает красный контрольный круг
+ * (он доказанно рисуется), затем запускает салют. Каждый этап пишет
+ * строку в журнал — по журналу видно, где именно всё останавливается.
  */
 class ConfettiView(context: Context) : View(context) {
 
     private class Particle {
-        var x = 0f
-        var y = 0f
-        var vx = 0f
-        var vy = 0f
-        var color = 0
-        var radius = 0f
+        var x = 0f; var y = 0f; var vx = 0f; var vy = 0f
+        var color = 0; var radius = 0f
     }
 
     private val particles = mutableListOf<Particle>()
+    private val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFFF0000.toInt()
+    }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
+
+    private var started = false
+    private var showControlCircle = true
     private var anim: ValueAnimator? = null
     private var lastFraction = 0f
+    private var tickLogged = false
 
     fun burst() {
-        post { startInternal() }
+        post {
+            if (started) return@post
+            started = true
+            (context as? Activity)?.let {
+                Logger.log(it, Logger.Level.INFO,
+                    "КОНФЕТТИ: старт, размер вида ${width}x${height}")
+            }
+            invalidate()
+            // Этап 1: красный круг 2 секунды
+            postDelayed({
+                showControlCircle = false
+                startConfetti()
+            }, 2000)
+        }
     }
 
-    private fun startInternal() {
+    private fun startConfetti() {
         val w = width.toFloat().coerceAtLeast(1f)
         val h = height.toFloat().coerceAtLeast(1f)
-
         val cx = w / 2f
         val cy = h * 0.4f
 
@@ -64,6 +81,7 @@ class ConfettiView(context: Context) : View(context) {
             p.radius = w * (0.015f + Random.nextFloat() * 0.015f)
             particles.add(p)
         }
+        invalidate()
 
         lastFraction = 0f
         anim?.cancel()
@@ -74,7 +92,12 @@ class ConfettiView(context: Context) : View(context) {
                 val fraction = animation.animatedValue as Float
                 val dt = (fraction - lastFraction) * (a.duration / 1000f)
                 lastFraction = fraction
-
+                if (!tickLogged) {
+                    tickLogged = true
+                    (context as? Activity)?.let {
+                        Logger.log(it, Logger.Level.INFO, "КОНФЕТТИ: анимация тикает")
+                    }
+                }
                 for (p in particles) {
                     p.x += p.vx * dt
                     p.y += p.vy * dt
@@ -97,6 +120,10 @@ class ConfettiView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (showControlCircle) {
+            canvas.drawCircle(width / 2f, height / 2f, width * 0.25f, circlePaint)
+            return
+        }
         for (p in particles) {
             paint.color = p.color
             canvas.drawCircle(p.x, p.y, p.radius, paint)
