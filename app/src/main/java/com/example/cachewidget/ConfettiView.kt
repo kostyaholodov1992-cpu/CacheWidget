@@ -25,7 +25,9 @@ class ConfettiView(context: Context) : View(context) {
         var vx = 0f
         var vy = 0f
         var color = 0
-        var radius = 0f
+        var size = 0f          // длина ленточки
+        var angle = 0f         // текущий угол поворота
+        var spin = 0f          // скорость вращения
     }
 
     private val particles = mutableListOf<Particle>()
@@ -54,24 +56,27 @@ class ConfettiView(context: Context) : View(context) {
         )
 
         particles.clear()
-        repeat(80) {
+        repeat(120) {
             val p = Particle()
             // Разброс по кругу, в основном вверх и в стороны
             val angle = (-Math.PI / 2.0) + (Random.nextDouble() - 0.5) * Math.PI * 1.4
-            val speed = w * (0.3f + Random.nextFloat() * 0.9f)
+            // Умеренная скорость: доли экрана в секунду, чтобы не улетали мгновенно
+            val speed = w * (0.12f + Random.nextFloat() * 0.35f)
             p.x = cx
             p.y = cy
             p.vx = (cos(angle) * speed).toFloat()
             p.vy = (sin(angle) * speed).toFloat()
             p.color = colors[Random.nextInt(colors.size)]
-            p.radius = w * (0.004f + Random.nextFloat() * 0.008f)
+            p.size = w * (0.010f + Random.nextFloat() * 0.014f) // 10–24 px на типичном экране
+            p.angle = Random.nextFloat() * 360f
+            p.spin = (Random.nextFloat() - 0.5f) * 720f // до трёх оборотов в секунду
             particles.add(p)
         }
 
         lastFraction = 0f
         anim?.cancel()
         val a = ValueAnimator.ofFloat(0f, 1f)
-        a.duration = 1800
+        a.duration = 2500
         a.addUpdateListener(object : ValueAnimator.AnimatorUpdateListener {
             override fun onAnimationUpdate(animation: ValueAnimator) {
                 val fraction = animation.animatedValue as Float
@@ -82,10 +87,15 @@ class ConfettiView(context: Context) : View(context) {
                 for (p in particles) {
                     p.x += p.vx * dt
                     p.y += p.vy * dt
-                    p.vy += h * 0.9f * dt // гравитация
+                    // Гравитация мягкая, воздух тормозит горизонтальный полёт:
+                    // конфетти висит в воздухе, а не выстреливает за экран
+                    p.vy += h * 0.35f * dt
+                    p.vx *= 0.985f
+                    p.vy *= 0.995f
+                    p.angle += p.spin * dt
                 }
                 // К концу салют растворяется
-                alpha = if (fraction > 0.75f) ((1f - fraction) / 0.25f) else 1f
+                alpha = if (fraction > 0.8f) ((1f - fraction) / 0.2f) else 1f
                 invalidate()
             }
         })
@@ -102,7 +112,12 @@ class ConfettiView(context: Context) : View(context) {
         super.onDraw(canvas)
         for (p in particles) {
             paint.color = p.color
-            canvas.drawCircle(p.x, p.y, p.radius, paint)
+            // Ленточка: вытянутый прямоугольник, вращающийся в полёте
+            val save = canvas.save()
+            canvas.rotate(p.angle, p.x, p.y)
+            canvas.drawRect(p.x - p.size / 2f, p.y - p.size / 4f,
+                p.x + p.size / 2f, p.y + p.size / 4f, paint)
+            canvas.restoreToCount(save)
         }
     }
 
