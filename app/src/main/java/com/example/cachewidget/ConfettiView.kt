@@ -13,8 +13,9 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Контрольный салют: крупные круги, медленный полёт, 4 секунды.
- * Никаких вращений и узких прямоугольников — только то, что точно видно.
+ * Полноэкранный слой конфетти. Стартует строго после первой раскладки,
+ * когда известны настоящие размеры экрана, — иначе физика считалась бы
+ * от нулевых границ вида и салют получался бы невидимым.
  */
 class ConfettiView(context: Context) : View(context) {
 
@@ -34,8 +35,22 @@ class ConfettiView(context: Context) : View(context) {
     private var anim: ValueAnimator? = null
     private var lastFraction = 0f
 
+    /** Запускает салют, дождавшись настоящих размеров вида. */
     fun burst() {
-        post { startInternal() }
+        if (width > 0 && height > 0) {
+            startInternal()
+            return
+        }
+        // Вид ещё не разложен: ждём первую раскладку и только тогда стреляем
+        addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View?, l: Int, t: Int, r: Int, b: Int,
+                ol: Int, ot: Int, orr: Int, ob: Int
+            ) {
+                removeOnLayoutChangeListener(this)
+                startInternal()
+            }
+        })
     }
 
     private fun startInternal() {
@@ -54,15 +69,13 @@ class ConfettiView(context: Context) : View(context) {
         repeat(60) {
             val p = Particle()
             val angle = (-Math.PI / 2.0) + (Random.nextDouble() - 0.5) * Math.PI * 1.4
-            // Очень медленно: даже на большом экране не вылетят за границы мгновенно
-            val speed = w * (0.05f + Random.nextFloat() * 0.1f)
+            val speed = w * (0.08f + Random.nextFloat() * 0.15f)
             p.x = cx
             p.y = cy
             p.vx = (cos(angle) * speed).toFloat()
             p.vy = (sin(angle) * speed).toFloat()
             p.color = colors[Random.nextInt(colors.size)]
-            // Крупные круги: 20–40 пикселей — точно заметны
-            p.radius = w * (0.02f + Random.nextFloat() * 0.02f)
+            p.radius = w * (0.015f + Random.nextFloat() * 0.015f)
             particles.add(p)
         }
 
@@ -79,9 +92,8 @@ class ConfettiView(context: Context) : View(context) {
                 for (p in particles) {
                     p.x += p.vx * dt
                     p.y += p.vy * dt
-                    // Очень мягкая гравитация и сильное сопротивление
-                    p.vy += h * 0.1f * dt
-                    p.vx *= 0.995f
+                    p.vy += h * 0.15f * dt
+                    p.vx *= 0.99f
                     p.vy *= 0.995f
                 }
                 alpha = if (fraction > 0.8f) ((1f - fraction) / 0.2f) else 1f
