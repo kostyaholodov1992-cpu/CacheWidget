@@ -477,7 +477,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applySavedTheme() {
-        val mode = when (prefs.getString(KEY_THEME, THEME_AUTO)) {&
+        val mode = when (prefs.getString(KEY_THEME, THEME_AUTO)) {
             THEME_DARK -> AppCompatDelegate.MODE_NIGHT_YES
             THEME_LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
             else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
