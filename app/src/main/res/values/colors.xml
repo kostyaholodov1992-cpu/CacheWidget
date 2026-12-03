@@ -22,4 +22,10 @@
     <color name="button_bg_base">#E0E0E0</color>
     <color name="overlay_bg">#80000000</color>
     <color name="ic_launcher_background">#2196F3</color>
+
+    <!-- Тона кольца кэша и фон иконки -->
+    <color name="tone_calm">#4CAF50</color>
+    <color name="tone_warm">#FFB300</color>
+    <color name="tone_hot">#FF5252</color>
+    <color name="icon_bg">#1E3A8A</color>
 </resources>
