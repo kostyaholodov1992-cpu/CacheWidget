@@ -1,6 +1,7 @@
 package com.example.cachewidget
 
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.AppOpsManager
 import android.app.usage.StorageStatsManager
 import android.content.BroadcastReceiver
@@ -26,6 +27,7 @@ import android.view.LayoutInflater
 import android.view.Menu
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.AnimationUtils
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.ImageButton
@@ -52,6 +54,15 @@ class MainActivity : AppCompatActivity() {
 
         // Пауза перед замером кэша: системе нужно время обновить статистику хранилища
         private const val MEASURE_DELAY_MS = 600L
+
+        // Суммарно освобождённый кэш за всё время жизни приложения (для достижений)
+        private const val KEY_FREED_TOTAL = "freed_total_bytes"
+
+        // Первое достижение: 1 ГБ суммарно освобождённого кэша
+        private const val ACHIEVEMENT_BYTES: Long = 1024L * 1024L * 1024L
+
+        // Столько тапов по кольцу — и полетит конфетти
+        private const val RING_TAPS_FOR_CONFETTI = 10
 
         private const val PREFS_NAME = "settings"
         private const val KEY_THEME = "theme_mode"
@@ -103,16 +114,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var checkBoxSelectAll: CheckBox
     private lateinit var selectedCount: TextView
 
-    // Карточки статистики
-    private lateinit var pbCache: ProgressBar
-    private lateinit var tvCachePercent: TextView
-    private lateinit var tvCacheUsed: TextView
-    private lateinit var tvCacheTotal: TextView
+    // Кольца прогресса с анимацией и сменой тона
+    private lateinit var ringCache: ProgressRing
+    private lateinit var ringStorage: ProgressRing
 
-    private lateinit var pbStorage: ProgressBar
-    private lateinit var tvStoragePercent: TextView
-    private lateinit var tvStorageUsed: TextView
-    private lateinit var tvStorageTotal: TextView
+    // Значения для «одометра»: анимируем переход от старого к новому
+    private var lastCachePct = 0
+    private var lastCacheUsed = 0L
+    private var lastStoragePct = 0
+    private var lastStorageUsed = 0L
+
+    // Счётчик тапов по кольцу для конфетти
+    private var ringTaps = 0
+
+    private lateinit var recycler: RecyclerView
 
     private val nextReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -138,12 +153,21 @@ class MainActivity : AppCompatActivity() {
         checkBoxSelectAll = findViewById(R.id.checkBoxSelectAll)
         selectedCount = findViewById(R.id.selectedCount)
 
-        pbCache = findViewById(R.id.pb_cache)
+        ringCache = findViewById(R.id.ring_cache)
+        ringStorage = findViewById(R.id.ring_storage)
+
+        // Спокойный тон, пока нет данных
+        ringCache.toneColor = ContextCompat.getColor(this, R.color.tone_calm)
+        ringStorage.toneColor = ContextCompat.getColor(this, R.color.tone_calm)
+
+        // Десять тапов по кольцу — конфетти
+        ringCache.setOnClickListener { onRingTapped() }
+        ringStorage.setOnClickListener { onRingTapped() }
+
         tvCachePercent = findViewById(R.id.tv_cache_percent)
         tvCacheUsed = findViewById(R.id.tv_cache_used)
         tvCacheTotal = findViewById(R.id.tv_cache_total)
 
-        pbStorage = findViewById(R.id.pb_storage)
         tvStoragePercent = findViewById(R.id.tv_storage_percent)
         tvStorageUsed = findViewById(R.id.tv_storage_used)
         tvStorageTotal = findViewById(R.id.tv_storage_total)
@@ -166,9 +190,12 @@ class MainActivity : AppCompatActivity() {
             onSelectionChanged = ::onSelectionChanged
         )
 
-        val recycler = findViewById<RecyclerView>(R.id.recycler_apps)
-        recycler.layoutManager = LinearLayoutManager(this)
-        recycler.adapter = adapter
+        recycler = findViewById<RecyclerView>(R.id.recycler_apps).apply {
+            layoutManager = LinearLayoutManager(this@MainActivity)
+            adapter = this@MainActivity.adapter
+            // Появление списка с каскадной анимацией (res/anim/list_appear.xml)
+            layoutAnimation = AnimationUtils.loadLayoutAnimation(this@MainActivity, R.anim.list_appear)
+        }
 
         checkBoxSelectAll.setOnCheckedChangeListener { _, _ ->
             adapter.toggleAll()
@@ -580,7 +607,53 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
-    // --- Карточки статистики ---
+    // --- Карточки статистики: кольца с одометром и сменой тона ---
+
+    // Тон кольца по заполненности: спокойно → тепло → горячо
+    private fun toneFor(percent: Int): Int = when {
+        percent < 60 -> R.color.tone_calm
+        percent < 85 -> R.color.tone_warm
+        else -> R.color.tone_hot
+    }
+
+    /**
+     * Плавно ведёт кольцо и тексты к новым значениям:
+     * процент анимируется на кольце и в подписи, гигабайты — «одометром» в своей строке.
+     */
+    private fun animateStats(
+        ring: ProgressRing,
+        tvPercent: TextView,
+        tvUsed: TextView,
+        tvTotal: TextView,
+        fromPct: Int,
+        toPct: Int,
+        fromBytes: Long,
+        toBytes: Long,
+        totalBytes: Long
+    ) {
+        // Тон берём по конечному значению: кольцо сразу знает, каким станет
+        ring.toneColor = ContextCompat.getColor(this, toneFor(toPct))
+
+        ValueAnimator.ofInt(fromPct, toPct).apply {
+            duration = 900
+            addUpdateListener { a ->
+                val p = a.animatedValue as Int
+                ring.progress = p
+                tvPercent.text = "$p%"
+            }
+            start()
+        }
+
+        ValueAnimator.ofLong(fromBytes, toBytes).apply {
+            duration = 900
+            addUpdateListener { a ->
+                tvUsed.text = formatGb(a.animatedValue as Long)
+            }
+            start()
+        }
+
+        tvTotal.text = formatGb(totalBytes)
+    }
 
     private fun updateStorageStats() {
         try {
@@ -590,12 +663,16 @@ class MainActivity : AppCompatActivity() {
             val used = total - available
 
             val percent = if (total > 0) (used * 100 / total).toInt() else 0
-            tvStoragePercent.text = "$percent%"
-            tvStorageUsed.text = formatGb(used)
-            tvStorageTotal.text = formatGb(total)
-            pbStorage.progress = percent
+            animateStats(
+                ringStorage, tvStoragePercent, tvStorageUsed, tvStorageTotal,
+                fromPct = lastStoragePct, toPct = percent,
+                fromBytes = lastStorageUsed, toBytes = used,
+                totalBytes = total
+            )
+            lastStoragePct = percent
+            lastStorageUsed = used
         } catch (_: Exception) {
-            // Если диск не читается — просто оставляем нули
+            // Если диск не читается — просто оставляем прежние значения
         }
     }
 
@@ -609,12 +686,48 @@ class MainActivity : AppCompatActivity() {
             val total = stat.blockCountLong * stat.blockSizeLong
 
             val percent = if (total > 0) (cacheBytes * 100 / total).toInt() else 0
-            tvCachePercent.text = "$percent%"
-            tvCacheUsed.text = formatGb(cacheBytes)
-            tvCacheTotal.text = formatGb(total)
-            pbCache.progress = percent
+            animateStats(
+                ringCache, tvCachePercent, tvCacheUsed, tvCacheTotal,
+                fromPct = lastCachePct, toPct = percent,
+                fromBytes = lastCacheUsed, toBytes = cacheBytes,
+                totalBytes = total
+            )
+            lastCachePct = percent
+            lastCacheUsed = cacheBytes
         } catch (_: Exception) {
-            // Не удалось прочитать диск — оставляем нули
+            // Не удалось прочитать диск — оставляем прежние значения
+        }
+    }
+
+    // --- Конфетти и достижения ---
+
+    private fun onRingTapped() {
+        ringTaps++
+        if (ringTaps >= RING_TAPS_FOR_CONFETTI) {
+            ringTaps = 0
+            ringCache.confetti()
+            Toast.makeText(this, "Конфетти! Кэш доволен", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * Копим суммарно освобождённый кэш между запусками.
+     * Перешли рубеж в 1 ГБ — поздравляем достижением (один раз).
+     */
+    private fun checkAchievements(freed: Long) {
+        if (freed <= 0) return
+        val prev = prefs.getLong(KEY_FREED_TOTAL, 0L)
+        val now = prev + freed
+        prefs.edit().putLong(KEY_FREED_TOTAL, now).apply()
+        Logger.log(this, Logger.Level.INFO, "Суммарно освобождено за всё время: ${formatGb(now)}")
+
+        if (prev < ACHIEVEMENT_BYTES && now >= ACHIEVEMENT_BYTES) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Достижение открыто!")
+                .setMessage("Первый гигабайт освобождён — суммарно вы почистили больше 1 ГБ кэша.")
+                .setPositiveButton("Круто", null)
+                .show()
+            Logger.log(this, Logger.Level.INFO, "Достижение: первый гигабайт")
         }
     }
 
@@ -743,6 +856,7 @@ class MainActivity : AppCompatActivity() {
         clearList = userAppsCache + systemAppsCache
 
         refreshDisplay()
+        runListAnimation()
         updateStorageStats()
         updateCacheStats()
 
@@ -754,6 +868,17 @@ class MainActivity : AppCompatActivity() {
             Logger.Level.INFO,
             "Скан завершён: найдено $withCache, суммарный кэш ${formatGb(totalCacheBytes)}, пропущено мелких $skippedSmall"
         )
+    }
+
+    // Каскадное появление списка после каждого скана
+    private fun runListAnimation() {
+        try {
+            recycler.layoutAnimation =
+                AnimationUtils.loadLayoutAnimation(this, R.anim.list_appear)
+            recycler.scheduleLayoutAnimation()
+        } catch (_: Exception) {
+            // Анимация не критична: если что-то не так, список просто появится без неё
+        }
     }
 
     private fun refreshDisplay() {
@@ -1063,6 +1188,7 @@ class MainActivity : AppCompatActivity() {
             val after = getRealCacheSize(processed)
             val freed = (processed.cacheBytes - after).coerceAtLeast(0)
             freedTotal += freed
+            checkAchievements(freed)
 
             Logger.log(
                 this,
@@ -1088,7 +1214,7 @@ class MainActivity : AppCompatActivity() {
                 "Готово! Очищено приложений: $cleaned. Освобождено: ${formatGb(freedTotal)}"
             Toast.makeText(this, "Освобождено: ${formatGb(freedTotal)}", Toast.LENGTH_LONG).show()
 
-            // Пересканируем, чтобы карточки и список показали актуальные цифры
+            // Пересканируем, чтобы кольца и список показали актуальные цифры
             scanApps()
         } else {
             Logger.log(this, Logger.Level.INFO, "Переход к ${clearList[clearIndex].name} (${clearIndex + 1}/${clearList.size})")
