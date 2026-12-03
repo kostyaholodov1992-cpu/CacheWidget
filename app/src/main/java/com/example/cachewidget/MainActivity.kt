@@ -62,7 +62,7 @@ class MainActivity : AppCompatActivity() {
         private const val ACHIEVEMENT_BYTES: Long = 1024L * 1024L * 1024L
 
         // Столько тапов по кольцу — и полетит конфетти
-        private const val RING_TAPS_FOR_CONFETTI = 10
+        private const val RING_TAPS_FOR_CONFETTI = 5
 
         private const val PREFS_NAME = "settings"
         private const val KEY_THEME = "theme_mode"
@@ -477,7 +477,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applySavedTheme() {
-        val mode = when (prefs.getString(KEY_THEME, THEME_AUTO)) {
+        val mode = when (prefs.getString(KEY_THEME, THEME_AUTO)) {&
             THEME_DARK -> AppCompatDelegate.MODE_NIGHT_YES
             THEME_LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
             else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
