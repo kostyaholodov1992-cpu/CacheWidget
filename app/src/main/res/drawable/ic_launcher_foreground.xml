@@ -1,13 +1,13 @@
-<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- большая звезда -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M36,72 L52,56 L58,62 L42,78 Z"/>
+        android:pathData="M54,18 C57,40 68,51 90,54 C68,57 57,68 54,90 C51,68 40,57 18,54 C40,51 51,40 54,18 Z"/>
+    <!-- маленькая звезда в углу -->
     <path
-        android:fillColor="#FFC107"
-        android:pathData="M56,46 L66,36 L76,46 L66,56 Z"/>
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.7"
+        android:pathData="M78,72 C79.5,79 83,82.5 90,84 C83,85.5 79.5,89 78,96 C76.5,89 73,85.5 66,84 C73,82.5 76.5,79 78,72 Z"/>
 </vector>
