@@ -645,12 +645,14 @@ class MainActivity : AppCompatActivity() {
         })
         pctAnim.start()
 
-        // Гигабайты в строке «использовано»
-        val bytesAnim = ValueAnimator.ofLong(fromBytes, toBytes)
+        // Гигабайты в строке «использовано»: идём от доли 0..1
+        val bytesAnim = ValueAnimator.ofFloat(0f, 1f)
         bytesAnim.duration = 900
         bytesAnim.addUpdateListener(object : ValueAnimator.AnimatorUpdateListener {
             override fun onAnimationUpdate(animation: ValueAnimator) {
-                tvUsed.text = formatGb(animation.animatedValue as Long)
+                val t = animation.animatedValue as Float
+                val bytes = fromBytes + ((toBytes - fromBytes) * t).toLong()
+                tvUsed.text = formatGb(bytes)
             }
         })
         bytesAnim.start()
