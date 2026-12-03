@@ -702,11 +702,23 @@ class MainActivity : AppCompatActivity() {
 
     // --- Конфетти и достижения ---
 
+    // Полноэкранный салют: слой поверх интерфейса, касания не перехватывает
+    private fun showConfetti() {
+        val root = window.decorView as ViewGroup
+        val view = ConfettiView(this)
+        view.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        root.addView(view)
+        view.burst()
+    }
+
     private fun onRingTapped(ring: ProgressRing) {
         ringTaps++
         if (ringTaps >= RING_TAPS_FOR_CONFETTI) {
             ringTaps = 0
-            ring.confetti()
+            showConfetti()
             Toast.makeText(this, "Конфетти! Кэш доволен", Toast.LENGTH_SHORT).show()
         }
     }
@@ -723,7 +735,7 @@ class MainActivity : AppCompatActivity() {
         Logger.log(this, Logger.Level.INFO, "Суммарно освобождено за всё время: ${formatGb(now)}")
 
         if (prev < ACHIEVEMENT_BYTES && now >= ACHIEVEMENT_BYTES) {
-            ringCache.confetti()
+            showConfetti()
             MaterialAlertDialogBuilder(this)
                 .setTitle("Достижение открыто!")
                 .setMessage("Первый гигабайт освобождён — суммарно вы почистили больше 1 ГБ кэша.")
