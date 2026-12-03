@@ -105,7 +105,7 @@ class ProgressRing @JvmOverloads constructor(
         anim.duration = 1200
         anim.addUpdateListener(object : ValueAnimator.AnimatorUpdateListener {
             override fun onAnimationUpdate(animation: ValueAnimator) {
-                // Гравитация тянет вниз, скорость — шаг за шагом
+                // Гравитация тянет частицы вниз
                 for (p in particles) {
                     p.x += p.vx * 0.016f
                     p.y += p.vy * 0.016f
@@ -124,4 +124,18 @@ class ProgressRing @JvmOverloads constructor(
         trackPaint.strokeWidth = stroke
         fillPaint.strokeWidth = stroke
         val inset = stroke / 2f + 2
-        rect.set(inset, inset, w - inset,
+        rect.set(inset, inset, w - inset, h - inset)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawArc(rect, 0f, 360f, false, trackPaint)
+        if (progressValue > 0f) {
+            canvas.drawArc(rect, -90f, 360f * progressValue / 100f, false, fillPaint)
+        }
+        for (p in particles) {
+            confettiPaint.color = p.color
+            canvas.drawCircle(p.x, p.y, p.radius, confettiPaint)
+        }
+    }
+}
