@@ -55,7 +55,7 @@ class MainActivity : AppCompatActivity() {
         // Пауза перед замером кэша: системе нужно время обновить статистику хранилища
         private const val MEASURE_DELAY_MS = 600L
 
-        // Суммарно освобождённый кэш за всё время жизни приложения (для достижений)
+        // Ключ для суммарно освобождённого кэша (для достижений)
         private const val KEY_FREED_TOTAL = "freed_total_bytes"
 
         // Первое достижение: 1 ГБ суммарно освобождённого кэша
@@ -114,15 +114,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var checkBoxSelectAll: CheckBox
     private lateinit var selectedCount: TextView
 
-    // Кольца прогресса с анимацией и сменой тона
+    // Карточки статистики
+    private lateinit var tvCachePercent: TextView
+    private lateinit var tvCacheUsed: TextView
+    private lateinit var tvCacheTotal: TextView
+
+    private lateinit var tvStoragePercent: TextView
+    private lateinit var tvStorageUsed: TextView
+    private lateinit var tvStorageTotal: TextView
+
+    // Кольца прогресса
     private lateinit var ringCache: ProgressRing
     private lateinit var ringStorage: ProgressRing
-
-    // Значения для «одометра»: анимируем переход от старого к новому
-    private var lastCachePct = 0
-    private var lastCacheUsed = 0L
-    private var lastStoragePct = 0
-    private var lastStorageUsed = 0L
 
     // Счётчик тапов по кольцу для конфетти
     private var ringTaps = 0
@@ -153,16 +156,17 @@ class MainActivity : AppCompatActivity() {
         checkBoxSelectAll = findViewById(R.id.checkBoxSelectAll)
         selectedCount = findViewById(R.id.selectedCount)
 
-        ringCache = findViewById(R.id.ring_cache)
-        ringStorage = findViewById(R.id.ring_storage)
+        // Кольца из разметки называются pb_cache и pb_storage
+        ringCache = findViewById(R.id.pb_cache)
+        ringStorage = findViewById(R.id.pb_storage)
 
         // Спокойный тон, пока нет данных
-        ringCache.toneColor = ContextCompat.getColor(this, R.color.tone_calm)
-        ringStorage.toneColor = ContextCompat.getColor(this, R.color.tone_calm)
+        ringCache.setToneColor(ContextCompat.getColor(this, R.color.tone_calm))
+        ringStorage.setToneColor(ContextCompat.getColor(this, R.color.tone_calm))
 
         // Десять тапов по кольцу — конфетти
-        ringCache.setOnClickListener { onRingTapped() }
-        ringStorage.setOnClickListener { onRingTapped() }
+        ringCache.setOnClickListener { onRingTapped(ringCache) }
+        ringStorage.setOnClickListener { onRingTapped(ringStorage) }
 
         tvCachePercent = findViewById(R.id.tv_cache_percent)
         tvCacheUsed = findViewById(R.id.tv_cache_used)
@@ -193,8 +197,6 @@ class MainActivity : AppCompatActivity() {
         recycler = findViewById<RecyclerView>(R.id.recycler_apps).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = this@MainActivity.adapter
-            // Появление списка с каскадной анимацией (res/anim/list_appear.xml)
-            layoutAnimation = AnimationUtils.loadLayoutAnimation(this@MainActivity, R.anim.list_appear)
         }
 
         checkBoxSelectAll.setOnCheckedChangeListener { _, _ ->
@@ -607,7 +609,7 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
-    // --- Карточки статистики: кольца с одометром и сменой тона ---
+    // --- Карточки статистики: кольцо + «одометр» цифр ---
 
     // Тон кольца по заполненности: спокойно → тепло → горячо
     private fun toneFor(percent: Int): Int = when {
@@ -617,8 +619,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Плавно ведёт кольцо и тексты к новым значениям:
-     * процент анимируется на кольце и в подписи, гигабайты — «одометром» в своей строке.
+     * Кольцо доезжает до нового процента своей встроенной анимацией,
+     * а цифры — процент и гигабайты — плавным «одометром» через ValueAnimator.
      */
     private fun animateStats(
         ring: ProgressRing,
@@ -631,26 +633,27 @@ class MainActivity : AppCompatActivity() {
         toBytes: Long,
         totalBytes: Long
     ) {
-        // Тон берём по конечному значению: кольцо сразу знает, каким станет
-        ring.toneColor = ContextCompat.getColor(this, toneFor(toPct))
+        ring.setProgressAnimated(toPct, ContextCompat.getColor(this, toneFor(toPct)))
 
-        ValueAnimator.ofInt(fromPct, toPct).apply {
-            duration = 900
-            addUpdateListener { a ->
-                val p = a.animatedValue as Int
-                ring.progress = p
-                tvPercent.text = "$p%"
+        // Процент в подписи
+        val pctAnim = ValueAnimator.ofInt(fromPct, toPct)
+        pctAnim.duration = 900
+        pctAnim.addUpdateListener(object : ValueAnimator.AnimatorUpdateListener {
+            override fun onAnimationUpdate(animation: ValueAnimator) {
+                tvPercent.text = "${animation.animatedValue as Int}%"
             }
-            start()
-        }
+        })
+        pctAnim.start()
 
-        ValueAnimator.ofLong(fromBytes, toBytes).apply {
-            duration = 900
-            addUpdateListener { a ->
-                tvUsed.text = formatGb(a.animatedValue as Long)
+        // Гигабайты в строке «использовано»
+        val bytesAnim = ValueAnimator.ofLong(fromBytes, toBytes)
+        bytesAnim.duration = 900
+        bytesAnim.addUpdateListener(object : ValueAnimator.AnimatorUpdateListener {
+            override fun onAnimationUpdate(animation: ValueAnimator) {
+                tvUsed.text = formatGb(animation.animatedValue as Long)
             }
-            start()
-        }
+        })
+        bytesAnim.start()
 
         tvTotal.text = formatGb(totalBytes)
     }
@@ -665,12 +668,10 @@ class MainActivity : AppCompatActivity() {
             val percent = if (total > 0) (used * 100 / total).toInt() else 0
             animateStats(
                 ringStorage, tvStoragePercent, tvStorageUsed, tvStorageTotal,
-                fromPct = lastStoragePct, toPct = percent,
-                fromBytes = lastStorageUsed, toBytes = used,
+                fromPct = 0, toPct = percent,
+                fromBytes = 0L, toBytes = used,
                 totalBytes = total
             )
-            lastStoragePct = percent
-            lastStorageUsed = used
         } catch (_: Exception) {
             // Если диск не читается — просто оставляем прежние значения
         }
@@ -688,12 +689,10 @@ class MainActivity : AppCompatActivity() {
             val percent = if (total > 0) (cacheBytes * 100 / total).toInt() else 0
             animateStats(
                 ringCache, tvCachePercent, tvCacheUsed, tvCacheTotal,
-                fromPct = lastCachePct, toPct = percent,
-                fromBytes = lastCacheUsed, toBytes = cacheBytes,
+                fromPct = 0, toPct = percent,
+                fromBytes = 0L, toBytes = cacheBytes,
                 totalBytes = total
             )
-            lastCachePct = percent
-            lastCacheUsed = cacheBytes
         } catch (_: Exception) {
             // Не удалось прочитать диск — оставляем прежние значения
         }
@@ -701,11 +700,11 @@ class MainActivity : AppCompatActivity() {
 
     // --- Конфетти и достижения ---
 
-    private fun onRingTapped() {
+    private fun onRingTapped(ring: ProgressRing) {
         ringTaps++
         if (ringTaps >= RING_TAPS_FOR_CONFETTI) {
             ringTaps = 0
-            ringCache.confetti()
+            ring.confetti()
             Toast.makeText(this, "Конфетти! Кэш доволен", Toast.LENGTH_SHORT).show()
         }
     }
@@ -722,6 +721,7 @@ class MainActivity : AppCompatActivity() {
         Logger.log(this, Logger.Level.INFO, "Суммарно освобождено за всё время: ${formatGb(now)}")
 
         if (prev < ACHIEVEMENT_BYTES && now >= ACHIEVEMENT_BYTES) {
+            ringCache.confetti()
             MaterialAlertDialogBuilder(this)
                 .setTitle("Достижение открыто!")
                 .setMessage("Первый гигабайт освобождён — суммарно вы почистили больше 1 ГБ кэша.")
