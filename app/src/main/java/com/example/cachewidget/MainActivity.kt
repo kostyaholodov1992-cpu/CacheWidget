@@ -1237,7 +1237,7 @@ class MainActivity : AppCompatActivity() {
             // а тяжёлый замер кэша не застынет поверх неё
             handler.postDelayed({
                 if (!isDestroyed) scanApps()
-            }, 400)
+            }, 100)
         } else {
             Logger.log(this, Logger.Level.INFO, "Переход к ${clearList[clearIndex].name} (${clearIndex + 1}/${clearList.size})")
             updateOverlayText("Чищу ${clearIndex + 1} из ${clearList.size}: ${clearList[clearIndex].name}")
