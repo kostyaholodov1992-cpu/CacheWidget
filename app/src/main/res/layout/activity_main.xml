@@ -55,8 +55,8 @@
 
             <ImageView
                 android:id="@+id/iv_cache_icon"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:layout_gravity="center"
                 android:src="@drawable/ic_cache"
                 android:importantForAccessibility="no" />
@@ -141,8 +141,8 @@
 
             <ImageView
                 android:id="@+id/iv_storage_icon"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:layout_gravity="center"
                 android:src="@drawable/ic_storage"
                 android:importantForAccessibility="no" />
