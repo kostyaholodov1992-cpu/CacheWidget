@@ -1359,12 +1359,18 @@ class MainActivity : AppCompatActivity() {
             // Кольца делают «выдох» — отклик на завершённую уборку
             ringCache.breathe()
             ringStorage.breathe()
-
+            
             // Пересканируем чуть позже: сначала шторка успеет погаснуть,
-            // а фоновый замер кэша не застынет поверх неё
+            // а система успеет начать пересчёт статистики после массовой очистки.
+            // Пока идёт перескан, показываем честный статус вместо «зависания»
             handler.postDelayed({
-                if (!isDestroyed) scanApps()
-            }, 100)
+                if (!isDestroyed) {
+                    findViewById<TextView>(R.id.tv_status).text = "Обновляю данные после очистки..."
+                    scanApps()
+                }
+            }, 1500)
+
+    
         } else {
             Logger.log(this, Logger.Level.INFO, "Переход к ${clearList[clearIndex].name} (${clearIndex + 1}/${clearList.size})")
             updateOverlayText("Чищу ${clearIndex + 1} из ${clearList.size}: ${clearList[clearIndex].name}")
