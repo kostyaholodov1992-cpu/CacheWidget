@@ -12,6 +12,7 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -25,11 +26,14 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.Menu
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.AnimationUtils
+import android.view.animation.LinearInterpolator
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -136,6 +140,9 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var scanning = false
 
+    // Аниматоры шиммера, чтобы отменить их при закрытии экрана
+    private val shimmerAnimators = mutableListOf<ValueAnimator>()
+
     private val nextReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ClearCacheAccessibilityService.ACTION_CLEAR_NEXT) advance()
@@ -206,6 +213,10 @@ class MainActivity : AppCompatActivity() {
         checkBoxSelectAll.setOnCheckedChangeListener { _, _ ->
             adapter.toggleAll()
         }
+
+        // Шиммер на обеих кнопках: свет пробегает, пока экран живёт
+        addShimmer(findViewById(R.id.btn_scan))
+        addShimmer(findViewById(R.id.btn_clear))
 
         findViewById<Button>(R.id.btn_scan).setOnClickListener { scanApps() }
 
@@ -586,6 +597,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         stopClearing(silent = true)
+        for (anim in shimmerAnimators) anim.cancel()
+        shimmerAnimators.clear()
         try { unregisterReceiver(nextReceiver) } catch (_: Exception) {}
         super.onDestroy()
     }
@@ -968,6 +981,65 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // --- Шиммер на кнопках ---
+
+    /**
+     * Оборачивает кнопку в контейнер и пускает по ней полоску света.
+     * Полоска не перехватывает касания — клики проходят к кнопке.
+     */
+    private fun addShimmer(button: View) {
+        val parent = button.parent as? ViewGroup ?: return
+        val oldParams = button.layoutParams
+        val index = parent.indexOfChild(button)
+
+        val holder = FrameLayout(this)
+        parent.removeView(button)
+        parent.addView(holder, index, oldParams)
+        button.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        holder.addView(button)
+
+        // Полоска света: мягкая по краям, шириной 90dp
+        val bar = View(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                (90 * resources.displayMetrics.density).toInt(),
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0x00FFFFFF, 0x4DFFFFFF, 0x00FFFFFF)
+            )
+        }
+        holder.addView(bar)
+
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1600
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                if (holder.width == 0) return@addUpdateListener
+
+                // Первые 35% длительности — свет идёт слева направо, остальное — пауза
+                bar.translationX = when {
+                    f < 0.35f -> (f / 0.35f) * (holder.width + bar.layoutParams.width) - bar.layoutParams.width
+                    else -> holder.width.toFloat()
+                }
+                // Плавное появление и растворение на ходу
+                bar.alpha = when {
+                    f < 0.05f -> f / 0.05f
+                    f < 0.30f -> 1f
+                    f < 0.35f -> 1f - (f - 0.30f) / 0.05f
+                    else -> 0f
+                }
+            }
+        }
+        shimmerAnimators.add(animator)
+        animator.start()
+    }
+
     // --- Очистка ---
 
     private fun startClearing() {
@@ -1267,6 +1339,10 @@ class MainActivity : AppCompatActivity() {
             findViewById<TextView>(R.id.tv_status).text =
                 "Готово! Очищено приложений: $cleaned. Освобождено: ${formatGb(freedTotal)}"
             Toast.makeText(this, "Освобождено: ${formatGb(freedTotal)}", Toast.LENGTH_LONG).show()
+
+            // Кольца делают «выдох» — отклик на завершённую уборку
+            ringCache.breathe()
+            ringStorage.breathe()
 
             // Пересканируем чуть позже: сначала шторка успеет погаснуть,
             // а фоновый замер кэша не застынет поверх неё
