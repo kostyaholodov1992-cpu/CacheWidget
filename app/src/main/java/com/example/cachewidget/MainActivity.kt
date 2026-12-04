@@ -981,17 +981,22 @@ class MainActivity : AppCompatActivity() {
         checkBoxSelectAll.setOnCheckedChangeListener(null)
         checkBoxSelectAll.isChecked = adapter.allSelected
 
-        // Сумма кэша выбранных приложений — та самая цифра из твоего примера:
-        // выбрал все 5 в разделе — увидишь их общий объём в мегабайтах
+        val selectedCount = adapter.selectedCount
         val selectedBytes = adapter.getSelectedApps().sumOf { it.cacheBytes }
 
-        selectedCount.text =
-            "${adapter.selectedCount} из ${apps.count { !it.isHeader }} · ${formatGb(selectedBytes)}"
+        // Пока ничего не выбрано — только счётчик без нулей.
+        // Выбрали хоть одно приложение — появилась и сумма
+        selectedCountView.text = if (selectedCount > 0) {
+            "$selectedCount из ${apps.count { !it.isHeader }} · ${formatGb(selectedBytes)}"
+        } else {
+            "${selectedCount} из ${apps.count { !it.isHeader }}"
+        }
 
         checkBoxSelectAll.setOnCheckedChangeListener { _, _ ->
             adapter.toggleAll()
         }
     }
+
 
 
     // --- Шиммер на кнопках ---
