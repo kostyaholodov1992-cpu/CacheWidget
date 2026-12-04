@@ -1330,6 +1330,11 @@ class MainActivity : AppCompatActivity() {
             val after = getRealCacheSize(processed)
             val freed = (processed.cacheBytes - after).coerceAtLeast(0)
             freedTotal += freed
+
+            // Запоминаем свежий размер кэша прямо в объекте списка:
+            // цифры на экране обновятся мгновенно, без ожидания пересчёта системы
+            processed.cacheBytes = after
+
             checkAchievements(freed)
 
             Logger.log(
@@ -1359,16 +1364,23 @@ class MainActivity : AppCompatActivity() {
             // Кольца делают «выдох» — отклик на завершённую уборку
             ringCache.breathe()
             ringStorage.breathe()
-            
-            // Пересканируем чуть позже: сначала шторка успеет погаснуть,
-            // а система успеет начать пересчёт статистики после массовой очистки.
-            // Пока идёт перескан, показываем честный статус вместо «зависания»
+
+            // Мгновенный результат: список и кольца уже знают свежие замеры,
+            // сделанные по ходу очистки. Никакого ожидания пересчёта
+            refreshDisplay()
+            updateCacheStats()
+
+            // Полный перескан уходим в тихий фон: система к этому времени
+            // закончит пересчёт хранилища, и замеры пройдут быстро
             handler.postDelayed({
-                if (!isDestroyed) {
-                    findViewById<TextView>(R.id.tv_status).text = "Обновляю данные после очистки..."
-                    scanApps()
-                }
-            }, 1500)
+                if (!isDestroyed) scanApps()
+            }, 60000)
+        } else {
+            Logger.log(this, Logger.Level.INFO, "Переход к ${clearList[clearIndex].name} (${clearIndex + 1}/${clearList.size})")
+            updateOverlayText("Чищу ${clearIndex + 1} из ${clearList.size}: ${clearList[clearIndex].name}")
+            openNextApp()
+        }
+    }
 
     
         } else {
