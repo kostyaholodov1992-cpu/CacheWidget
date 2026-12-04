@@ -1233,8 +1233,11 @@ class MainActivity : AppCompatActivity() {
                 "Готово! Очищено приложений: $cleaned. Освобождено: ${formatGb(freedTotal)}"
             Toast.makeText(this, "Освобождено: ${formatGb(freedTotal)}", Toast.LENGTH_LONG).show()
 
-            // Пересканируем, чтобы кольца и список показали актуальные цифры
-            scanApps()
+            // Пересканируем чуть позже: сначала шторка успеет погаснуть,
+            // а тяжёлый замер кэша не застынет поверх неё
+            handler.postDelayed({
+                if (!isDestroyed) scanApps()
+            }, 400)
         } else {
             Logger.log(this, Logger.Level.INFO, "Переход к ${clearList[clearIndex].name} (${clearIndex + 1}/${clearList.size})")
             updateOverlayText("Чищу ${clearIndex + 1} из ${clearList.size}: ${clearList[clearIndex].name}")
