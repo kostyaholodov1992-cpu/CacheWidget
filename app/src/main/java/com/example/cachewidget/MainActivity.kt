@@ -175,7 +175,7 @@ class MainActivity : AppCompatActivity() {
         ringCache.setToneColor(ContextCompat.getColor(this, R.color.tone_calm))
         ringStorage.setToneColor(ContextCompat.getColor(this, R.color.tone_calm))
 
-        // Десять тапов по кольцу — конфетти
+        // Пять тапов по кольцу — конфетти
         ringCache.setOnClickListener { onRingTapped(ringCache) }
         ringStorage.setOnClickListener { onRingTapped(ringStorage) }
 
@@ -768,7 +768,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-        private fun formatGb(bytes: Long): String {
+    private fun formatGb(bytes: Long): String {
         // До гигабайта показываем мегабайты: «0.71 MB» понятнее, чем «0.00 GB».
         // Имя функции оставляем прежним, чтобы не править десяток вызовов по всему файлу
         return if (bytes >= 1073741824L) {
@@ -777,7 +777,6 @@ class MainActivity : AppCompatActivity() {
             String.format(Locale.US, "%.2f MB", bytes / 1048576.0)
         }
     }
-
 
     // --- Реальный замер кэша ---
 
@@ -1340,7 +1339,7 @@ class MainActivity : AppCompatActivity() {
             Logger.log(
                 this,
                 Logger.Level.INFO,
-                "Обработано: ${processed.name} | Было: ${formatGb(processed.cacheBytes)} | Стало: ${formatGb(after)} | Освобождено: ${formatGb(freed)}"
+                "Обработано: ${processed.name} | Было: ${formatGb(after + freed)} | Стало: ${formatGb(after)} | Освобождено: ${formatGb(freed)}"
             )
         }
 
@@ -1375,14 +1374,6 @@ class MainActivity : AppCompatActivity() {
             handler.postDelayed({
                 if (!isDestroyed) scanApps()
             }, 60000)
-        } else {
-            Logger.log(this, Logger.Level.INFO, "Переход к ${clearList[clearIndex].name} (${clearIndex + 1}/${clearList.size})")
-            updateOverlayText("Чищу ${clearIndex + 1} из ${clearList.size}: ${clearList[clearIndex].name}")
-            openNextApp()
-        }
-    }
-
-    
         } else {
             Logger.log(this, Logger.Level.INFO, "Переход к ${clearList[clearIndex].name} (${clearIndex + 1}/${clearList.size})")
             updateOverlayText("Чищу ${clearIndex + 1} из ${clearList.size}: ${clearList[clearIndex].name}")
