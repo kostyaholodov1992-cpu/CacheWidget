@@ -976,15 +976,23 @@ class MainActivity : AppCompatActivity() {
         onSelectionChanged()
     }
 
-    private fun onSelectionChanged() {
+        private fun onSelectionChanged() {
         // Снимаем слушателя, чтобы программная смена состояния не вызвала toggleAll по кругу
         checkBoxSelectAll.setOnCheckedChangeListener(null)
         checkBoxSelectAll.isChecked = adapter.allSelected
-        selectedCount.text = "${adapter.selectedCount} из ${apps.count { !it.isHeader }}"
+
+        // Сумма кэша выбранных приложений — та самая цифра из твоего примера:
+        // выбрал все 5 в разделе — увидишь их общий объём в мегабайтах
+        val selectedBytes = adapter.getSelectedApps().sumOf { it.cacheBytes }
+
+        selectedCount.text =
+            "${adapter.selectedCount} из ${apps.count { !it.isHeader }} · ${formatGb(selectedBytes)}"
+
         checkBoxSelectAll.setOnCheckedChangeListener { _, _ ->
             adapter.toggleAll()
         }
     }
+
 
     // --- Шиммер на кнопках ---
 
