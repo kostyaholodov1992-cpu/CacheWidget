@@ -143,6 +143,10 @@ class MainActivity : AppCompatActivity() {
     // Аниматоры шиммера, чтобы отменить их при закрытии экрана
     private val shimmerAnimators = mutableListOf<ValueAnimator>()
 
+    // Анимация точек в статусе «Сканирую...»
+    private var scanDotsRunnable: Runnable? = null
+    private var scanDotsCount = 0
+
     private val nextReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ClearCacheAccessibilityService.ACTION_CLEAR_NEXT) advance()
@@ -823,6 +827,29 @@ class MainActivity : AppCompatActivity() {
         return setting.contains("$packageName/${ClearCacheAccessibilityService::class.java.name}")
     }
 
+    // --- Анимация точек при сканировании ---
+
+    private fun startScanDots() {
+        stopScanDots()
+        val status = findViewById<TextView>(R.id.tv_status)
+        scanDotsCount = 0
+        val r = object : Runnable {
+            override fun run() {
+                // Три шага: одна точка → две → три → снова одна
+                scanDotsCount = scanDotsCount % 3 + 1
+                status.text = "Сканирую" + ".".repeat(scanDotsCount)
+                handler.postDelayed(this, 400)
+            }
+        }
+        scanDotsRunnable = r
+        handler.post(r)
+    }
+
+    private fun stopScanDots() {
+        scanDotsRunnable?.let { handler.removeCallbacks(it) }
+        scanDotsRunnable = null
+    }
+
     // --- Скан ---
 
     /**
@@ -845,7 +872,8 @@ class MainActivity : AppCompatActivity() {
         if (scanning) return
         scanning = true
 
-        status.text = "Сканирую..."
+        // Живой статус: точки шагают одна → две → три, пока идёт скан
+        startScanDots()
         Logger.log(this, Logger.Level.INFO, "=== Скан ===")
         Logger.log(this, Logger.Level.INFO, "Скан начат (фоновый поток)")
 
@@ -915,6 +943,9 @@ class MainActivity : AppCompatActivity() {
                 scanning = false
                 if (isDestroyed) return@runOnUiThread
 
+                // Точки остановлены — дальше пишет финальный статус
+                stopScanDots()
+
                 userAppsCache.clear()
                 userAppsCache.addAll(freshUser)
                 systemAppsCache.clear()
@@ -976,7 +1007,7 @@ class MainActivity : AppCompatActivity() {
         onSelectionChanged()
     }
 
-        private fun onSelectionChanged() {
+    private fun onSelectionChanged() {
         // Снимаем слушателя, чтобы программная смена состояния не вызвала toggleAll по кругу
         checkBoxSelectAll.setOnCheckedChangeListener(null)
         checkBoxSelectAll.isChecked = adapter.allSelected
@@ -996,8 +1027,6 @@ class MainActivity : AppCompatActivity() {
             adapter.toggleAll()
         }
     }
-
-
 
     // --- Шиммер на кнопках ---
 
