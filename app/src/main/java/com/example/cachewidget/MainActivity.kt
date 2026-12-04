@@ -130,7 +130,6 @@ class MainActivity : AppCompatActivity() {
     // Карточки статистики
     private lateinit var tvCachePercent: TextView
     private lateinit var tvCacheUsed: TextView
-    private lateinit var tvCacheTotal: TextView
 
     private lateinit var tvStoragePercent: TextView
     private lateinit var tvStorageUsed: TextView
@@ -139,6 +138,10 @@ class MainActivity : AppCompatActivity() {
     // Кольца прогресса
     private lateinit var ringCache: ProgressRing
     private lateinit var ringStorage: ProgressRing
+
+    // Иконки-анимации на кольцах: корзина и диск
+    private lateinit var iconTrash: TrashIconView
+    private lateinit var iconDisk: DiskIconView
 
     // Счётчик тапов по кольцу для конфетти
     private var ringTaps = 0
@@ -193,18 +196,24 @@ class MainActivity : AppCompatActivity() {
         ringCache.setToneColor(ContextCompat.getColor(this, R.color.tone_calm))
         ringStorage.setToneColor(ContextCompat.getColor(this, R.color.tone_calm))
 
+        // Корзина и диск на кольцах: красим под тему
+        iconTrash = findViewById(R.id.iv_cache_icon)
+        iconDisk = findViewById(R.id.iv_storage_icon)
+        iconTrash.setColors(
+            ContextCompat.getColor(this, R.color.text_primary),
+            ContextCompat.getColor(this, R.color.tone_calm)
+        )
+        iconDisk.setColors(
+            ContextCompat.getColor(this, R.color.text_primary),
+            ContextCompat.getColor(this, R.color.tone_calm)
+        )
+
         // Пять тапов по кольцу — конфетти
         ringCache.setOnClickListener { onRingTapped(ringCache) }
         ringStorage.setOnClickListener { onRingTapped(ringStorage) }
 
         tvCachePercent = findViewById(R.id.tv_cache_percent)
         tvCacheUsed = findViewById(R.id.tv_cache_used)
-        tvCacheTotal = findViewById(R.id.tv_cache_total)
-
-        // Дублирование объёма хранилища под кэшем не нужно — прячем строку.
-        // Сам TextView остаётся живым: анимация по-прежнему пишет в него,
-        // просто цифра не видна
-        tvCacheTotal.visibility = View.GONE
 
         tvStoragePercent = findViewById(R.id.tv_storage_percent)
         tvStorageUsed = findViewById(R.id.tv_storage_used)
@@ -739,12 +748,13 @@ class MainActivity : AppCompatActivity() {
     /**
      * Кольцо доезжает до нового процента своей встроенной анимацией,
      * а цифры — процент и гигабайты — плавным «одометром» через ValueAnimator.
+     * Строка «всего» есть только у карточки «Хранилище», поэтому tvTotal nullable.
      */
     private fun animateStats(
         ring: ProgressRing,
         tvPercent: TextView,
         tvUsed: TextView,
-        tvTotal: TextView,
+        tvTotal: TextView?,
         fromPct: Int,
         toPct: Int,
         fromBytes: Long,
@@ -775,7 +785,7 @@ class MainActivity : AppCompatActivity() {
         })
         bytesAnim.start()
 
-        tvTotal.text = formatGb(totalBytes)
+        tvTotal?.text = formatGb(totalBytes)
     }
 
     private fun updateStorageStats() {
@@ -813,7 +823,7 @@ class MainActivity : AppCompatActivity() {
             val visible = if (cacheBytes > 0 && percent == 0) 1 else percent
 
             animateStats(
-                ringCache, tvCachePercent, tvCacheUsed, tvCacheTotal,
+                ringCache, tvCachePercent, tvCacheUsed, null,
                 fromPct = 0, toPct = visible,
                 fromBytes = 0L, toBytes = cacheBytes,
                 totalBytes = total
@@ -1290,6 +1300,11 @@ class MainActivity : AppCompatActivity() {
             "Очистка начата: ${clearList.size} приложений, примерно ${formatGb(totalBytes)} кэша"
         )
 
+        // Корзина открывает крышку, диск начинает крутиться
+        iconTrash.reset()
+        iconTrash.openLid()
+        iconDisk.startStepping()
+
         showOverlay()
         updateOverlayText("Чищу 1 из ${clearList.size}: ${clearList[0].name}")
         openNextApp()
@@ -1304,6 +1319,11 @@ class MainActivity : AppCompatActivity() {
         pendingClear = false
         permissionGuideActive = false
         hideOverlay()
+
+        // Корзина и диск возвращаются в исходное состояние
+        iconTrash.reset()
+        iconDisk.stopStepping()
+
         if (!silent && wasRunning) {
             // Логируем остановку только если очистка действительно шла:
             // повторные вызовы после завершения больше не шумят в журнале
@@ -1432,6 +1452,8 @@ class MainActivity : AppCompatActivity() {
             val done = clearIndex.coerceAtLeast(0)
             val percent = (done * 100 / clearList.size)
             overlayProgressBar?.progress = percent
+            // Корзина наполняется вместе с прогрессом очистки
+            iconTrash.setFill(percent / 100f)
             overlayProgressText?.text = "Готово: $done из ${clearList.size} ($percent%) · Освобождено: ${formatGb(freedTotal)}"
         }
     }
@@ -1477,7 +1499,7 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Сервис сообщил, что приложение обработано.
-     * Делаем пауза MEASURE_DELAY_MS, чтобы система обновила статистику,
+     * Делаем паузу MEASURE_DELAY_MS, чтобы система обновила статистику,
      * и только потом замеряем кэш и считаем разницу.
      */
     private fun advance() {
@@ -1533,6 +1555,10 @@ class MainActivity : AppCompatActivity() {
             // Кольца делают «выдох» — отклик на завершённую уборку
             ringCache.breathe()
             ringStorage.breathe()
+
+            // Корзина закрывает крышку и остаётся пустой, диск останавливается
+            iconTrash.closeAndEmpty()
+            iconDisk.stopStepping()
 
             // Мгновенный результат: список и кольца уже знают свежие замеры,
             // сделанные по ходу очистки. Никакого ожидания пересчёта
