@@ -47,9 +47,9 @@ class ConfettiView(context: Context) : View(context) {
 
     // Сочная палитра: красный, оранжевый, жёлтый, зелёный, бирюза, синий, пурпур, розовый, янтарь
     private val palette = intArrayOf(
-        0xFFF44336, 0xFFFF9800, 0xFFFFEB3B,
-        0xFF4CAF50, 0xFF00BCD4, 0xFF2196F3,
-        0xFF9C27B0, 0xFFFF4081, 0xFFFFC107
+        0xFFF44336.toInt(), 0xFFFF9800.toInt(), 0xFFFFEB3B.toInt(),
+        0xFF4CAF50.toInt(), 0xFF00BCD4.toInt(), 0xFF2196F3.toInt(),
+        0xFF9C27B0.toInt(), 0xFFFF4081.toInt(), 0xFFFFC107.toInt()
     )
 
     private val durationMs = 3000L
