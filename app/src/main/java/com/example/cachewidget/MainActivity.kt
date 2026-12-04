@@ -689,9 +689,14 @@ class MainActivity : AppCompatActivity() {
             val total = stat.blockCountLong * stat.blockSizeLong
 
             val percent = if (total > 0) (cacheBytes * 100 / total).toInt() else 0
+
+            // Маленький кэш в процентах от всего диска даёт 0 — рисуем минимальный хвостик,
+            // чтобы кольцо не выглядело пустым. Подпись «0%» при этом остаётся честной
+            val visible = if (cacheBytes > 0 && percent == 0) 1 else percent
+
             animateStats(
                 ringCache, tvCachePercent, tvCacheUsed, tvCacheTotal,
-                fromPct = 0, toPct = percent,
+                fromPct = 0, toPct = visible,
                 fromBytes = 0L, toBytes = cacheBytes,
                 totalBytes = total
             )
