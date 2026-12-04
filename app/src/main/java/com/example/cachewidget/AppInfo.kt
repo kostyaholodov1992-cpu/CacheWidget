@@ -6,7 +6,7 @@ import java.util.UUID
 data class AppInfo(
     val name: String,
     val packageName: String,
-    val cacheBytes: Long,
+    var cacheBytes: Long,
     val isHeader: Boolean = false,
     val icon: Drawable? = null,
     var isExpanded: Boolean = true,
