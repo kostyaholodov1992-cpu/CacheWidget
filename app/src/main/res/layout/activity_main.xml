@@ -70,12 +70,11 @@
                             android:layout_width="72dp"
                             android:layout_height="72dp" />
 
-                        <ImageView
+                        <com.example.cachewidget.TrashIconView
                             android:id="@+id/iv_cache_icon"
                             android:layout_width="36dp"
                             android:layout_height="36dp"
                             android:layout_gravity="center"
-                            android:src="@drawable/ic_cache"
                             android:importantForAccessibility="no" />
                     </FrameLayout>
 
@@ -115,15 +114,6 @@
                         android:textColor="?android:textColorPrimary"
                         android:textSize="14sp"
                         android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tv_cache_total"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="0.00 GB"
-                        android:textColor="?android:textColorSecondary"
-                        android:textSize="13sp" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
@@ -158,12 +148,11 @@
                             android:layout_width="72dp"
                             android:layout_height="72dp" />
 
-                        <ImageView
+                        <com.example.cachewidget.DiskIconView
                             android:id="@+id/iv_storage_icon"
                             android:layout_width="36dp"
                             android:layout_height="36dp"
                             android:layout_gravity="center"
-                            android:src="@drawable/ic_storage"
                             android:importantForAccessibility="no" />
                     </FrameLayout>
 
