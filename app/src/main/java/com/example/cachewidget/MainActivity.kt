@@ -835,8 +835,8 @@ class MainActivity : AppCompatActivity() {
         scanDotsCount = 0
         val r = object : Runnable {
             override fun run() {
-                // Три шага: одна точка → две → три → снова одна
-                scanDotsCount = scanDotsCount % 3 + 1
+                // Четыре шага: одна точка → две → три → снова одна
+                scanDotsCount = scanDotsCount % 4
                 status.text = "Сканирую" + ".".repeat(scanDotsCount)
                 handler.postDelayed(this, 400)
             }
