@@ -768,10 +768,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun formatGb(bytes: Long): String {
-        val gb = bytes / 1073741824.0
-        return String.format(Locale.US, "%.2f GB", gb)
+        private fun formatGb(bytes: Long): String {
+        // До гигабайта показываем мегабайты: «0.71 MB» понятнее, чем «0.00 GB».
+        // Имя функции оставляем прежним, чтобы не править десяток вызовов по всему файлу
+        return if (bytes >= 1073741824L) {
+            String.format(Locale.US, "%.2f GB", bytes / 1073741824.0)
+        } else {
+            String.format(Locale.US, "%.2f MB", bytes / 1048576.0)
+        }
     }
+
 
     // --- Реальный замер кэша ---
 
