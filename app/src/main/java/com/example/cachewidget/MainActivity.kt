@@ -999,11 +999,11 @@ class MainActivity : AppCompatActivity() {
 
                 val withCache = clearList.size
                 val totalCacheBytes = clearList.sumOf { it.cacheBytes }
-                status.text = "Приложений с кэшем: $withCache (установленных ${userAppsCache.size}, системных ${systemAppsCache.size}). Мелких пропущено: $skippedSmall"
+                status.text = "Приложений с кэшем: $withCache (установленных ${userAppsCache.size}, системных ${systemAppsCache.size})"
                 Logger.log(
                     this,
                     Logger.Level.INFO,
-                    "Скан завершён: найдено $withCache, суммарный кэш ${formatGb(totalCacheBytes)}, пропущено мелких $skippedSmall"
+                    "Скан завершён: найдено $withCache, суммарный кэш ${formatGb(totalCacheBytes)}"
                 )
 
                 // Колбэк для тех, кто ждал окончания скана (например, автоочистка с плитки)
