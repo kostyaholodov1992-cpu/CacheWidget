@@ -101,8 +101,12 @@ class MainActivity : AppCompatActivity() {
     private var permissionGuideActive = false
     private var currentPermissionStep = -1
 
-    // Сколько раз уже открывали страницу приложения ради «ограниченных настроек»
+    // Сколько раз уже ходили в «ограниченные настройки»: чётный шаг — доступность,
+    // нечётный — страница приложения. Пункт в ⋮ появляется только после запрета
     private var restrictedAttempts = 0
+
+    // Пользователь получил «Доступ запрещен» — теперь открываем страницу приложения с ⋮
+    private var pendingRestrictedUnlock = false
 
     private var overlayView: LinearLayout? = null
     private var overlayText: TextView? = null
@@ -311,34 +315,25 @@ class MainActivity : AppCompatActivity() {
             0 -> startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             3 -> {
                 if (restrictedAttempts == 0) {
-                    // Первая попытка: короткая инструкция, потом открываем страницу
+                    // Первая попытка: объясняем, зачем нужен запрет
                     MaterialAlertDialogBuilder(this)
                         .setTitle("Одна настройка требует подтверждения")
                         .setMessage(
-                            "Android блокирует службу доступности для приложений, установленных вручную. " +
-                            "На открывшейся странице нашего приложения:\n\n" +
-                            "1. Нажмите ⋮ в правом верхнем углу\n" +
-                            "2. Выберите «Разрешить ограниченные настройки»\n" +
-                            "3. Подтвердите отпечатком пальца или PIN\n\n" +
-                            "Если пункта в меню нет — вернитесь назад: я снова открою страницу, " +
-                            "со второго захода он появится."
+                            "Пункт «Разрешить ограниченные настройки» появляется в меню ⋮ " +
+                            "только после попытки включить службу.\n\n" +
+                            "Сейчас открою Специальные возможности: тапни по CacheWidget — " +
+                            "выскочит запрет. Это нормально и нужно! Потом вернись назад — " +
+                            "я сам открою страницу приложения, где в меню ⋮ уже будет нужный пункт."
                         )
-                        .setPositiveButton("Открыть страницу") { _, _ ->
-                            openRestrictedPage()
+                        .setPositiveButton("Понятно, дальше") { _, _ ->
+                            advanceRestrictedStep()
                         }
                         .setNegativeButton("Пропустить") { _, _ ->
                             permissionGuideActive = false
                         }
                         .show()
                 } else {
-                    // Повторные попытки: без лишних диалогов — сразу открываем страницу,
-                    // а подсказка живёт в тосте, который виден и поверх настроек
-                    Toast.makeText(
-                        this,
-                        "Ищите ⋮ → «Разрешить ограниченные настройки»",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    openRestrictedPage()
+                    advanceRestrictedStep()
                 }
             }
             1 -> {
@@ -360,17 +355,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Открывает страницу нашего приложения в настройках — там прячется
-    // меню ⋮ с «Разрешить ограниченные настройки»
-    private fun openRestrictedPage() {
-        restrictedAttempts++
+    // Пункт «Разрешить ограниченные настройки» появляется в меню ⋮ только после
+    // того, как пользователь пытался включить службу и получил запрет.
+    // Поэтому чередуем два экрана: доступность (тап по службе → запрет)
+    // и страницу приложения (там уже ждёт ⋮ с нужным пунктом)
+    private fun advanceRestrictedStep() {
         currentPermissionStep = 3
-        startActivity(
-            Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:$packageName")
+        if (restrictedAttempts % 2 == 0) {
+            restrictedAttempts++
+            Toast.makeText(
+                this,
+                "Тапни по CacheWidget в списке — появится запрет. Это нужно! Потом «Назад»",
+                Toast.LENGTH_LONG
+            ).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } else {
+            restrictedAttempts++
+            Toast.makeText(
+                this,
+                "Теперь ⋮ вверху → «Разрешить ограниченные настройки»",
+                Toast.LENGTH_LONG
+            ).show()
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                )
             )
-        )
+        }
     }
 
     // Приложение установлено не из Google Play (по источнику установки)
@@ -577,8 +589,8 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Отлично! Теперь следующее разрешение", Toast.LENGTH_SHORT).show()
                 openPermissionStep(next)
             } else if (next == 3) {
-                if (restrictedAttempts >= 3) {
-                    // Три попытки не помогли: даём выбор — ещё раз или настроить вручную
+                if (restrictedAttempts >= 8) {
+                    // Четыре полных цикла не помогли — даём ручной путь
                     MaterialAlertDialogBuilder(this)
                         .setTitle("Пункт в меню ⋮ так и не появился?")
                         .setMessage(
@@ -586,24 +598,36 @@ class MainActivity : AppCompatActivity() {
                             "Настройки → Приложения → CacheWidget → ⋮ → «Разрешить ограниченные настройки».\n\n" +
                             "Или с главного экрана: удерживай иконку приложения → «О сведениях» → ⋮ → «Разрешить»."
                         )
-                        .setPositiveButton("Открыть ещё раз") { _, _ ->
-                            restrictedAttempts = 1
-                            openRestrictedPage()
+                        .setPositiveButton("Продолжить попытки") { _, _ ->
+                            restrictedAttempts = 0
+                            advanceRestrictedStep()
                         }
                         .setNegativeButton("Настрою сам") { _, _ ->
                             permissionGuideActive = false
                         }
                         .show()
                 } else {
-                    // Автоповтор: пункт меню ⋮ часто появляется со второго-третьего
-                    // захода — открываем страницу снова, без лишних вопросов
+                    // Продолжаем чередование: доступность → запрет → страница с ⋮
+                    handler.postDelayed({ advanceRestrictedStep() }, 800)
+                }
+            }
+        } else if (pendingRestrictedUnlock) {
+            pendingRestrictedUnlock = false
+            if (!isAccessibilityEnabled()) {
+                // Запрет получен — значит, пункт в ⋮ теперь должен быть на месте
+                handler.postDelayed({
                     Toast.makeText(
                         this,
-                        "Подтверди ⋮ → «Разрешить ограниченные настройки»",
+                        "Теперь ⋮ вверху → «Разрешить ограниченные настройки»",
                         Toast.LENGTH_LONG
                     ).show()
-                    handler.postDelayed({ openRestrictedPage() }, 800)
-                }
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                }, 800)
             }
         }
 
@@ -1119,16 +1143,16 @@ class MainActivity : AppCompatActivity() {
 
         if (!isAccessibilityEnabled()) {
             Logger.log(this, Logger.Level.WARN, "Очистка отменена: нет службы доступности")
-            // Android 13+ для приложений не из магазина: экран доступности ответит
-            // «Доступ запрещен», пока не подтверждены «Ограниченные настройки».
-            // Поэтому сразу ведём на страницу приложения с меню ⋮
+            // Пункт ⋮ появляется только после запрета на экране доступности.
+            // Открываем его: тап по службе → запрет → назад → страница с ⋮
             if (Build.VERSION.SDK_INT >= 33 && isSideloaded()) {
+                pendingRestrictedUnlock = true
                 Toast.makeText(
                     this,
-                    "Сначала ⋮ → «Разрешить ограниченные настройки» на странице приложения",
+                    "Тапни по CacheWidget в списке — появится запрет. Потом нажми «Назад»",
                     Toast.LENGTH_LONG
                 ).show()
-                openRestrictedPage()
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             } else {
                 status.text = "Включите службу специальных возможностей"
                 Toast.makeText(this, "Сначала включите службу в настройках", Toast.LENGTH_LONG).show()
