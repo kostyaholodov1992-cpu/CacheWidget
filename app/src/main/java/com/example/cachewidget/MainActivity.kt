@@ -12,6 +12,7 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -23,6 +24,10 @@ import android.os.Process
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.Menu
@@ -385,6 +390,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Живой чек-лист разрешений: выполненные пункты — серым с галочкой,
+     * следующий — жирным со стрелкой. Кнопка «Открыть» ведёт ровно туда,
+     * куда указывает подсвеченная строка.
+     */
+    private fun showPermissionProgress(next: Int, onOpen: () -> Unit) {
+        val stepNames = mapOf(
+            0 to "Доступ к данным об использовании",
+            3 to "Ограниченные настройки — ⋮ вверху страницы приложения",
+            1 to "Служба доступности",
+            2 to "Поверх других окон"
+        )
+        val missing = missingPermissions()
+        val done = setOf(0, 3, 1, 2).filter { it !in missing }.toSet()
+
+        val sb = SpannableStringBuilder()
+        for (step in listOf(0, 3, 1, 2)) {
+            val label = stepNames[step] ?: continue
+            when {
+                step in done -> {
+                    // Готово: серым, чтобы визуально ушло на второй план
+                    val start = sb.length
+                    sb.append("✓  ").append(label).append("\n")
+                    sb.setSpan(
+                        ForegroundColorSpan(0xFF8E8E8E.toInt()),
+                        start, sb.length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
+                step == next -> {
+                    // Следующий шаг: жирный со стрелкой — сразу видно, куда нажать
+                    val start = sb.length
+                    sb.append("→  ").append(label).append("\n")
+                    sb.setSpan(
+                        StyleSpan(Typeface.BOLD),
+                        start, sb.length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
+                else -> sb.append("    ").append(label).append("\n")
+            }
+        }
+        sb.append("\nПодсвеченный пункт — следующий. Нажми «Открыть», я веду.")
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Разрешения: прогресс")
+            .setMessage(sb)
+            .setPositiveButton("Открыть") { _, _ -> onOpen() }
+            .setNegativeButton("Позже") { _, _ -> permissionGuideActive = false }
+            .show()
+    }
+
     // Приложение установлено не из Google Play (по источнику установки)
     private fun isSideloaded(): Boolean {
         return try {
@@ -578,56 +635,44 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Разрешение получено, начинаю очистку", Toast.LENGTH_SHORT).show()
             doStartClearing()
         } else if (permissionGuideActive) {
-            // Пошаговый проводник: после возврата из настроек проверяем и открываем следующее
+            // Проводник: после каждого возврата показываем живой чек-лист —
+            // серые пункты уже готовы, жирный со стрелкой — следующий
             val next = missingPermissions().firstOrNull()
             if (next == null) {
                 permissionGuideActive = false
                 currentPermissionStep = -1
                 Toast.makeText(this, "Все разрешения выданы! Запускаю скан", Toast.LENGTH_SHORT).show()
                 scanApps()
-            } else if (next != currentPermissionStep) {
-                Toast.makeText(this, "Отлично! Теперь следующее разрешение", Toast.LENGTH_SHORT).show()
-                openPermissionStep(next)
-            } else if (next == 3) {
-                if (restrictedAttempts >= 8) {
-                    // Четыре полных цикла не помогли — даём ручной путь
-                    MaterialAlertDialogBuilder(this)
-                        .setTitle("Пункт в меню ⋮ так и не появился?")
-                        .setMessage(
-                            "Тогда сделай вручную, это работает всегда:\n\n" +
-                            "Настройки → Приложения → CacheWidget → ⋮ → «Разрешить ограниченные настройки».\n\n" +
-                            "Или с главного экрана: удерживай иконку приложения → «О сведениях» → ⋮ → «Разрешить»."
-                        )
-                        .setPositiveButton("Продолжить попытки") { _, _ ->
-                            restrictedAttempts = 0
-                            advanceRestrictedStep()
-                        }
-                        .setNegativeButton("Настрою сам") { _, _ ->
-                            permissionGuideActive = false
-                        }
-                        .show()
-                } else {
-                    // Продолжаем чередование: доступность → запрет → страница с ⋮
-                    handler.postDelayed({ advanceRestrictedStep() }, 800)
+            } else if (next == 3 && restrictedAttempts >= 8) {
+                // Четыре полных цикла не помогли — даём ручной путь
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Пункт в меню ⋮ так и не появился?")
+                    .setMessage(
+                        "Тогда сделай вручную, это работает всегда:\n\n" +
+                        "Настройки → Приложения → CacheWidget → ⋮ → «Разрешить ограниченные настройки».\n\n" +
+                        "Или с главного экрана: удерживай иконку приложения → «О сведениях» → ⋮ → «Разрешить»."
+                    )
+                    .setPositiveButton("Продолжить попытки") { _, _ ->
+                        restrictedAttempts = 0
+                        advanceRestrictedStep()
+                    }
+                    .setNegativeButton("Настрою сам") { _, _ ->
+                        permissionGuideActive = false
+                    }
+                    .show()
+            } else {
+                showPermissionProgress(next) {
+                    if (next == 3) advanceRestrictedStep() else openPermissionStep(next)
                 }
             }
         } else if (pendingRestrictedUnlock) {
             pendingRestrictedUnlock = false
             if (!isAccessibilityEnabled()) {
-                // Запрет получен — значит, пункт в ⋮ теперь должен быть на месте
-                handler.postDelayed({
-                    Toast.makeText(
-                        this,
-                        "Теперь ⋮ вверху → «Разрешить ограниченные настройки»",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    startActivity(
-                        Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:$packageName")
-                        )
-                    )
-                }, 800)
+                // Запрет получен: следующий шаг — страница приложения с ⋮.
+                // Выравниваем счётчик на нечётный, чтобы чередование
+                // открыло именно страницу, а не доступность снова
+                if (restrictedAttempts % 2 == 0) restrictedAttempts++
+                showPermissionProgress(3) { advanceRestrictedStep() }
             }
         }
 
@@ -670,7 +715,7 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
-    // --- Карточки статистики: кольцо + «одометр» цифр ---
+    // --- Карточки статистики: кольцо + «одометр» цифры ---
 
     // Тон кольца по заполненности: спокойно → тепло → горячо
     private fun toneFor(percent: Int): Int = when {
@@ -911,7 +956,7 @@ class MainActivity : AppCompatActivity() {
         if (scanning) return
         scanning = true
 
-        // Живой статус: точки шагают одна → две → три, пока идёт скан
+        // Живой статус: точки шагают без точек → одна → две → три, пока идёт скан
         startScanDots()
         Logger.log(this, Logger.Level.INFO, "=== Скан ===")
         Logger.log(this, Logger.Level.INFO, "Скан начат (фоновый поток)")
@@ -926,7 +971,6 @@ class MainActivity : AppCompatActivity() {
         Thread {
             val freshUser = mutableListOf<AppInfo>()
             val freshSystem = mutableListOf<AppInfo>()
-            var skippedSmall = 0
 
             try {
                 val pm = packageManager
@@ -946,7 +990,6 @@ class MainActivity : AppCompatActivity() {
 
                     // Фильтр: пропускаем приложения, у которых кэш меньше 1 МБ
                     if (cache < MIN_CACHE_BYTES) {
-                        skippedSmall++
                         continue
                     }
 
