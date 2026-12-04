@@ -1,176 +1,184 @@
 package com.example.cachewidget
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Салют из извивающихся ленточек: каждая рисуется волнистой полосой,
- * которая кувыркается в полёте и сужается к кончику.
- * Работает независимо от системных настроек анимаций.
+ * Полноэкранный салют. Две «хлопушки» из нижних углов выстреливают
+ * бумажные полоски и конфетти-кружочки: полоски кувыркаются (имитация 3D),
+ * чуть покачиваются на падении и растворяются к концу.
+ * Слой не перехватывает касания.
  */
 class ConfettiView(context: Context) : View(context) {
 
-    private class Ribbon {
-        var x = 0f; var y = 0f
-        var vx = 0f; var vy = 0f
-        var color = 0
-        var length = 0f      // длина ленточки
-        var width = 0f       // ширина полосы
-        var angle = 0f       // направление, вдоль которого лежит лента
-        var spin = 0f        // скорость кувырканья
-        var phase = 0f       // фаза волны
-        var waveSpeed = 0f   // скорость волны
-        var waveAmp = 0f     // размах волны
+    private class Particle(
+        val x0: Float, val y0: Float,
+        val vx: Float,          // горизонтальная скорость, px/сек
+        val vy: Float,          // вертикальная скорость, px/сек
+        val size: Float,
+        val color: Int,
+        val isCircle: Boolean,  // кружок или полоска
+        val spin: Float,        // вращение полоски, град/сек
+        val flipSpeed: Float,   // скорость «кувырка» (имитация 3D)
+        val swayAmp: Float,     // размах покачивания при падении
+        val swayFreq: Float,
+        val delay: Float        // задержка старта, сек
+    ) {
+        var x = x0
+        var y = y0
+        var vyCur = vy
+        var angle = Random.nextFloat() * 360f
+        var flip = Random.nextFloat() * 6f
+        var swayPhase = Random.nextFloat() * 6f
     }
 
-    private val ribbons = mutableListOf<Ribbon>()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
+    private val particles = mutableListOf<Particle>()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var animator: ValueAnimator? = null
+    private var lastElapsed = -1f
+
+    // Сочная палитра: красный, оранжевый, жёлтый, зелёный, бирюза, синий, пурпур, розовый, янтарь
+    private val palette = intArrayOf(
+        0xFFF44336, 0xFFFF9800, 0xFFFFEB3B,
+        0xFF4CAF50, 0xFF00BCD4, 0xFF2196F3,
+        0xFF9C27B0, 0xFFFF4081, 0xFFFFC107
+    )
+
+    private val durationMs = 3000L
+    private val gravityK = 1.8f // сила гравитации в долях высоты экрана за сек²
+
+    fun burst() {
+        // Ждём, пока view получит размеры, — иначе высота будет нулевой
+        post { startBurst() }
     }
-    private val path = Path()
-    private val handler = Handler(Looper.getMainLooper())
-    private var lastTime = 0L
-    private var elapsed = 0f
-    private var running = false
 
-    private val tick = object : Runnable {
-        override fun run() {
-            if (!running) return
-            val now = SystemClock.uptimeMillis()
-            val dt = (now - lastTime) / 1000f
-            lastTime = now
-            elapsed += dt
+    private fun startBurst() {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w == 0f || h == 0f) return
+        particles.clear()
 
-            val w = width.toFloat().coerceAtLeast(1f)
-            val h = height.toFloat().coerceAtLeast(1f)
+        val rnd = Random
+        val density = resources.displayMetrics.density
 
-            for (r in ribbons) {
-                r.x += r.vx * dt
-                r.y += r.vy * dt
-                r.vy += h * 0.15f * dt
-                r.vx *= 0.99f
-                r.vy *= 0.995f
-                r.angle += r.spin * dt
-                r.phase += r.waveSpeed * dt
+        // Хлопушка: пучок частиц из одной точки, летящий вверх и внутрь экрана
+        fun cannon(count: Int, fromX: Float, toCenter: Boolean) {
+            repeat(count) {
+                val up = (0.55f + rnd.nextFloat() * 0.45f) * h        // вверх: 55–100% высоты в секунду
+                val side = (0.20f + rnd.nextFloat() * 0.30f) * w      // в сторону: 20–50% ширины в секунду
+                particles.add(
+                    Particle(
+                        x0 = fromX + (rnd.nextFloat() - 0.5f) * w * 0.06f,
+                        y0 = h * (0.92f + rnd.nextFloat() * 0.08f),
+                        vx = if (toCenter) side else -side,
+                        vy = -up,
+                        size = (4f + rnd.nextFloat() * 8f) * density,
+                        color = palette[rnd.nextInt(palette.size)],
+                        isCircle = rnd.nextInt(4) == 0,               // каждый четвёртый — кружочек
+                        spin = (rnd.nextFloat() - 0.5f) * 720f,
+                        flipSpeed = 3f + rnd.nextFloat() * 7f,
+                        swayAmp = (8f + rnd.nextFloat() * 30f) * density,
+                        swayFreq = 2f + rnd.nextFloat() * 4f,
+                        delay = rnd.nextFloat() * 0.3f
+                    )
+                )
             }
+        }
 
-            // Затухание в последние полсекунды
-            alpha = if (elapsed > 3.5f) ((4f - elapsed) / 0.5f).coerceIn(0f, 1f) else 1f
-            postInvalidateOnAnimation()
+        cannon(80, w * 0.06f, toCenter = true)   // левый нижний угол
+        cannon(80, w * 0.94f, toCenter = false)  // правый нижний угол
 
-            if (elapsed < 4f) {
-                handler.postDelayed(this, 16)
-            } else {
-                (parent as? ViewGroup)?.removeView(this@ConfettiView)
+        lastElapsed = -1f
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = durationMs
+            addUpdateListener { anim ->
+                val elapsed = (anim.animatedValue as Float) * durationMs / 1000f
+                if (lastElapsed < 0f) lastElapsed = elapsed
+                val dt = (elapsed - lastElapsed).coerceAtLeast(0f)
+                lastElapsed = elapsed
+                update(dt, elapsed, h)
+                invalidate()
             }
+            // Салют отыграл — снимаем слой с экрана
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    (parent as? ViewGroup)?.removeView(this@ConfettiView)
+                }
+            })
+            start()
         }
     }
 
-    fun burst() {
-        post {
-            if (running) return@post
-            running = true
+    private fun update(dt: Float, elapsed: Float, h: Float) {
+        val g = h * gravityK
+        val lifeEnd = durationMs / 1000f
+        val fadeStart = lifeEnd * 0.7f
 
-            val w = width.toFloat().coerceAtLeast(1f)
-            val h = height.toFloat().coerceAtLeast(1f)
-            val cx = w / 2f
-            val cy = h * 0.4f
+        for (p in particles) {
+            val life = elapsed - p.delay
+            if (life <= 0f) continue
 
-            val colors = intArrayOf(
-                0xFFF44336.toInt(), 0xFFFFB300.toInt(), 0xFF4CAF50.toInt(),
-                0xFF2196F3.toInt(), 0xFF9C27B0.toInt(), 0xFFFFEB3B.toInt(),
-                0xFFFF7043.toInt(), 0xFF26C6DA.toInt()
-            )
-
-            ribbons.clear()
-            repeat(50) {
-                val r = Ribbon()
-                val angle = (-Math.PI / 2.0) + (Random.nextDouble() - 0.5) * Math.PI * 1.4
-                val speed = w * (0.08f + Random.nextFloat() * 0.15f)
-
-                r.x = cx
-                r.y = cy
-                r.vx = (cos(angle) * speed).toFloat()
-                r.vy = (sin(angle) * speed).toFloat()
-                r.color = colors[Random.nextInt(colors.size)]
-
-                // Размеры ленточки: длинная и узкая
-                r.length = w * (0.12f + Random.nextFloat() * 0.10f)
-                r.width = w * (0.006f + Random.nextFloat() * 0.004f)
-
-                r.angle = Random.nextFloat() * 360f
-                r.spin = (Random.nextFloat() - 0.5f) * 180f
-                r.phase = Random.nextFloat() * 360f
-                r.waveSpeed = (180f + Random.nextFloat() * 240f)
-                r.waveAmp = r.width * (1.5f + Random.nextFloat() * 2f)
-
-                ribbons.add(r)
-            }
-
-            lastTime = SystemClock.uptimeMillis()
-            handler.postDelayed(tick, 16)
+            // Физика: гравитация тянет вниз, покачивание — вбок
+            p.vyCur += g * dt
+            p.x += p.vx * dt
+            p.y += p.vyCur * dt
+            p.x += sin(p.swayPhase + p.swayFreq * life) * p.swayAmp * dt
+            p.angle += p.spin * dt
+            p.flip += p.flipSpeed * dt
         }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        for (r in ribbons) {
-            drawRibbon(canvas, r)
+        val lifeEnd = durationMs / 1000f
+        val fadeStart = lifeEnd * 0.7f
+        // Последний кадр аниматора может прийти с elapsed = 0 при рестарте —
+        // используем lastElapsed как «время жизни»
+        val elapsed = lastElapsed
+
+        for (p in particles) {
+            val life = elapsed - p.delay
+            if (life <= 0f) continue
+
+            // Плавное растворение на последней трети жизни
+            paint.color = p.color
+            paint.alpha = if (life > fadeStart) {
+                (255 * (lifeEnd - life) / (lifeEnd - fadeStart)).toInt().coerceIn(0, 255)
+            } else 255
+
+            canvas.save()
+            canvas.translate(p.x, p.y)
+            canvas.rotate(p.angle)
+
+            if (p.isCircle) {
+                // Кружочки просто летят и падают
+                canvas.drawCircle(0f, 0f, p.size / 2f, paint)
+            } else {
+                // Полоска «кувыркается»: сжатие по ширине имитирует переворот в воздухе
+                val scaleX = abs(cos(p.flip)).coerceAtLeast(0.12f)
+                canvas.scale(scaleX, 1f)
+                canvas.drawRoundRect(
+                    -p.size / 2f, -p.size * 0.9f,
+                    p.size / 2f, p.size * 0.9f,
+                    p.size * 0.25f, p.size * 0.25f,
+                    paint
+                )
+            }
+            canvas.restore()
         }
-    }
-
-    /** Рисует одну волнистую ленту: изгибается синусоидой и сужается к кончику. */
-    private fun drawRibbon(canvas: Canvas, r: Ribbon) {
-        val dirX = cos(Math.toRadians(r.angle.toDouble())).toFloat()
-        val dirY = sin(Math.toRadians(r.angle.toDouble())).toFloat()
-        // Перпендикуляр — вдоль него идёт волна
-        val perpX = -dirY
-        val perpY = dirX
-
-        val segments = 12
-        val half = r.length / 2f
-
-        path.rewind()
-
-        // Верхняя кромка от хвоста к кончику
-        for (i in 0..segments) {
-            val t = i / segments.toFloat()          // 0..1 вдоль ленты
-            val along = -half + r.length * t
-            val taper = 0.25f + 0.75f * t           // сужение к кончику
-            val wave = sin(Math.toRadians((r.phase + t * 260f).toDouble())).toFloat() * r.waveAmp
-            val px = r.x + dirX * along + perpX * (wave - r.width * taper / 2f)
-            val py = r.y + dirY * along + perpY * (wave - r.width * taper / 2f)
-            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-        }
-        // Нижняя кромка обратно от кончика к хвосту
-        for (i in segments downTo 0) {
-            val t = i / segments.toFloat()
-            val along = -half + r.length * t
-            val taper = 0.25f + 0.75f * t
-            val wave = sin(Math.toRadians((r.phase + t * 260f).toDouble())).toFloat() * r.waveAmp
-            val px = r.x + dirX * along + perpX * (wave + r.width * taper / 2f)
-            val py = r.y + dirY * along + perpY * (wave + r.width * taper / 2f)
-            path.lineTo(px, py)
-        }
-        path.close()
-
-        paint.color = r.color
-        canvas.drawPath(path, paint)
     }
 
     override fun onDetachedFromWindow() {
-        running = false
-        handler.removeCallbacks(tick)
+        animator?.cancel()
+        animator = null
         super.onDetachedFromWindow()
     }
 }
