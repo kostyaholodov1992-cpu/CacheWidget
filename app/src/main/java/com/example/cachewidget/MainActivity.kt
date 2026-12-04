@@ -152,6 +152,11 @@ class MainActivity : AppCompatActivity() {
     // Аниматоры шиммера, чтобы отменить их при закрытии экрана
     private val shimmerAnimators = mutableListOf<ValueAnimator>()
 
+    // Волна на кнопке «Сканировать»: включается на время скана и гаснет после
+    private var scanShimmerAnimator: ValueAnimator? = null
+    private var scanShimmerBar: View? = null
+    private var scanShimmerHolder: FrameLayout? = null
+
     // Анимация точек в статусе «Сканирую...»
     private var scanDotsRunnable: Runnable? = null
     private var scanDotsCount = 0
@@ -227,8 +232,9 @@ class MainActivity : AppCompatActivity() {
             adapter.toggleAll()
         }
 
-        // Шиммер на обеих кнопках: свет пробегает, пока экран живёт
-        addShimmer(findViewById(R.id.btn_scan))
+        // Волна на «Сканировать» пока спит — проснётся только на время скана.
+        // «Очистить кэш» живёт с волной постоянно
+        addShimmer(findViewById(R.id.btn_scan), autoStart = false)
         addShimmer(findViewById(R.id.btn_clear))
 
         findViewById<Button>(R.id.btn_scan).setOnClickListener { scanApps() }
@@ -687,6 +693,7 @@ class MainActivity : AppCompatActivity() {
         stopClearing(silent = true)
         for (anim in shimmerAnimators) anim.cancel()
         shimmerAnimators.clear()
+        stopScanShimmer()
         try { unregisterReceiver(nextReceiver) } catch (_: Exception) {}
         super.onDestroy()
     }
@@ -934,6 +941,12 @@ class MainActivity : AppCompatActivity() {
         scanDotsRunnable = null
     }
 
+    // Гасим волну на кнопке «Сканировать»: скан закончился
+    private fun stopScanShimmer() {
+        scanShimmerAnimator?.cancel()
+        scanShimmerBar?.alpha = 0f
+    }
+
     // --- Скан ---
 
     /**
@@ -955,6 +968,9 @@ class MainActivity : AppCompatActivity() {
 
         if (scanning) return
         scanning = true
+
+        // Волна на кнопке «Сканировать» — видна, пока идёт скан
+        scanShimmerAnimator?.start()
 
         // Живой статус: точки шагают без точек → одна → две → три, пока идёт скан
         startScanDots()
@@ -1027,6 +1043,9 @@ class MainActivity : AppCompatActivity() {
 
                 // Точки остановлены — дальше пишет финальный статус
                 stopScanDots()
+
+                // Скан завершён — волна на кнопке гаснет
+                stopScanShimmer()
 
                 userAppsCache.clear()
                 userAppsCache.addAll(freshUser)
@@ -1115,8 +1134,10 @@ class MainActivity : AppCompatActivity() {
     /**
      * Оборачивает кнопку в контейнер и пускает по ней полоску света.
      * Полоска не перехватывает касания — клики проходят к кнопке.
+     * Если autoStart = false, волна создаётся, но ждёт вызова start()
+     * вручную — так живёт кнопка «Сканировать» во время скана.
      */
-    private fun addShimmer(button: View) {
+    private fun addShimmer(button: View, autoStart: Boolean = true) {
         val parent = button.parent as? ViewGroup ?: return
         val oldParams = button.layoutParams
         val index = parent.indexOfChild(button)
@@ -1176,7 +1197,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
         shimmerAnimators.add(animator)
-        animator.start()
+        if (autoStart) {
+            animator.start()
+        } else {
+            // Волна ждёт своего часа: запомним всё нужное и погасим полоску
+            scanShimmerAnimator = animator
+            scanShimmerBar = bar
+            scanShimmerHolder = holder
+            bar.alpha = 0f
+        }
     }
 
     // --- Очистка ---
