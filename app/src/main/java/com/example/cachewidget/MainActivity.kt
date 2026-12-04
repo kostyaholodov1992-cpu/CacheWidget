@@ -201,6 +201,11 @@ class MainActivity : AppCompatActivity() {
         tvCacheUsed = findViewById(R.id.tv_cache_used)
         tvCacheTotal = findViewById(R.id.tv_cache_total)
 
+        // Дублирование объёма хранилища под кэшем не нужно — прячем строку.
+        // Сам TextView остаётся живым: анимация по-прежнему пишет в него,
+        // просто цифра не видна
+        tvCacheTotal.visibility = View.GONE
+
         tvStoragePercent = findViewById(R.id.tv_storage_percent)
         tvStorageUsed = findViewById(R.id.tv_storage_used)
         tvStorageTotal = findViewById(R.id.tv_storage_total)
@@ -1472,7 +1477,7 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Сервис сообщил, что приложение обработано.
-     * Делаем паузу MEASURE_DELAY_MS, чтобы система обновила статистику,
+     * Делаем пауза MEASURE_DELAY_MS, чтобы система обновила статистику,
      * и только потом замеряем кэш и считаем разницу.
      */
     private fun advance() {
