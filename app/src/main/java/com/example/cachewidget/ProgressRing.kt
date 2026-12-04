@@ -1,5 +1,6 @@
 package com.example.cachewidget
 
+import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
@@ -77,6 +78,21 @@ class ProgressRing @JvmOverloads constructor(
         animator.cancel()
         animator.setFloatValues(progressValue, value.toFloat())
         animator.start()
+    }
+
+    /**
+     * «Выдох»: кольцо мягко сжимается и возвращается с лёгким перелётом.
+     * Используется как отклик на завершённую очистку — как будто облегчённо выдохнул.
+     */
+    fun breathe() {
+        val breatheX = ObjectAnimator.ofFloat(this, View.SCALE_X, 1f, 0.9f, 1.05f, 1f)
+        val breatheY = ObjectAnimator.ofFloat(this, View.SCALE_Y, 1f, 0.9f, 1.05f, 1f)
+        breatheX.duration = 700
+        breatheY.duration = 700
+        breatheX.interpolator = DecelerateInterpolator()
+        breatheY.interpolator = DecelerateInterpolator()
+        breatheX.start()
+        breatheY.start()
     }
 
     /** Салют из центра кольца. */
