@@ -1,0 +1,47 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Корпус диска: скруглённый прямоугольник -->
+    <path
+        android:pathData="M5,2.5 H19 A2,2 0 0 1 21,4.5 V19.5 A2,2 0 0 1 19,21.5 H5 A2,2 0 0 1 3,19.5 V4.5 A2,2 0 0 1 5,2.5 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.4" />
+
+    <!-- Блин (пластина) -->
+    <path
+        android:pathData="M12,5.6 A4.4,4.4 0 1 0 12,14.4 A4.4,4.4 0 1 0 12,5.6 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.4" />
+
+    <!-- Ступица в центре блина -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,8.9 m-1.1,0 a1.1,1.1 0 1 0 2.2,0 a1.1,1.1 0 1 0 -2.2,0" />
+
+    <!-- Считывающая головка (коромысло) -->
+    <path
+        android:pathData="M14.6,12.2 L16.6,15.4"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M16.6,15.4 m-0.9,0 a0.9,0.9 0 1 0 1.8,0 a0.9,0.9 0 1 0 -1.8,0" />
+
+    <!-- Четыре винта по углам -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M6.2,5 m-0.6,0 a0.6,0.6 0 1 0 1.2,0 a0.6,0.6 0 1 0 -1.2,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M17.8,5 m-0.6,0 a0.6,0.6 0 1 0 1.2,0 a0.6,0.6 0 1 0 -1.2,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M6.2,19 m-0.6,0 a0.6,0.6 0 1 0 1.2,0 a0.6,0.6 0 1 0 -1.2,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M17.8,19 m-0.6,0 a0.6,0.6 0 1 0 1.2,0 a0.6,0.6 0 1 0 -1.2,0" />
+</vector>
