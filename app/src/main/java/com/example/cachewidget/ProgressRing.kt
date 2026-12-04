@@ -155,3 +155,4 @@ class ProgressRing @JvmOverloads constructor(
         }
     }
 }
+
