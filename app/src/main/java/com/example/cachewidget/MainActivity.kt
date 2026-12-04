@@ -1001,11 +1001,14 @@ class MainActivity : AppCompatActivity() {
         )
         holder.addView(button)
 
-        // Полоска света: мягкая по краям, шириной 90dp
+        // Полоска света: мягкая по краям, шириной 90dp.
+        // Высоту задаём явную, а не MATCH_PARENT: внутри обёртки с wrap_content
+        // MATCH_PARENT раздулся бы до высоты всего экрана и унёс кнопку
+        // «Очистить кэш» за нижний край
         val bar = View(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 (90 * resources.displayMetrics.density).toInt(),
-                ViewGroup.LayoutParams.MATCH_PARENT
+                FrameLayout.LayoutParams.WRAP_CONTENT
             )
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
@@ -1013,6 +1016,13 @@ class MainActivity : AppCompatActivity() {
             )
         }
         holder.addView(bar)
+
+        // После первого замера подгоняем высоту полоски под высоту кнопки
+        holder.post {
+            bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply {
+                height = maxOf(button.height, 1)
+            }
+        }
 
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 1600
