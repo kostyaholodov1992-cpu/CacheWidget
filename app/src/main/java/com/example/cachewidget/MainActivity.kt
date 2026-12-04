@@ -981,15 +981,15 @@ class MainActivity : AppCompatActivity() {
         checkBoxSelectAll.setOnCheckedChangeListener(null)
         checkBoxSelectAll.isChecked = adapter.allSelected
 
-        val selectedCount = adapter.selectedCount
+        val count = adapter.selectedCount
         val selectedBytes = adapter.getSelectedApps().sumOf { it.cacheBytes }
 
         // Пока ничего не выбрано — только счётчик без нулей.
         // Выбрали хоть одно приложение — появилась и сумма
-        selectedCountView.text = if (selectedCount > 0) {
-            "$selectedCount из ${apps.count { !it.isHeader }} · ${formatGb(selectedBytes)}"
+        selectedCount.text = if (count > 0) {
+            "$count из ${apps.count { !it.isHeader }} · ${formatGb(selectedBytes)}"
         } else {
-            "${selectedCount} из ${apps.count { !it.isHeader }}"
+            "$count из ${apps.count { !it.isHeader }}"
         }
 
         checkBoxSelectAll.setOnCheckedChangeListener { _, _ ->
