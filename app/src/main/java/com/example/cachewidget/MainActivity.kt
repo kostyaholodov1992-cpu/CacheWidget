@@ -999,7 +999,7 @@ class MainActivity : AppCompatActivity() {
 
                 val withCache = clearList.size
                 val totalCacheBytes = clearList.sumOf { it.cacheBytes }
-                status.text = "Приложений с кэшем от 1 МБ: $withCache (установленных ${userAppsCache.size}, системных ${systemAppsCache.size}). Мелких пропущено: $skippedSmall"
+                status.text = "Приложений с кэшем: $withCache (установленных ${userAppsCache.size}, системных ${systemAppsCache.size}). Мелких пропущено: $skippedSmall"
                 Logger.log(
                     this,
                     Logger.Level.INFO,
