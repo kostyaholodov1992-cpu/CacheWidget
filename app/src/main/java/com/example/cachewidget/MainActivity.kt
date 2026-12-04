@@ -132,6 +132,10 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var recycler: RecyclerView
 
+    // Защита от повторного запуска скана, пока предыдущий ещё считает
+    @Volatile
+    private var scanning = false
+
     private val nextReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ClearCacheAccessibilityService.ACTION_CLEAR_NEXT) advance()
@@ -241,30 +245,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Очистка всего найденного кэша без ручного выбора
+    // Очистка всего найденного кэша без ручного выбора.
+    // Скан теперь асинхронный, поэтому продолжаем уже после того,
+    // как списки наполнились — через колбэк
     private fun startAutoClear() {
         // Не мешаем уже идущей очистке
         if (ClearCacheAccessibilityService.isRunning) return
 
-        // Сначала сканируем, чтобы наполнить списки
-        scanApps()
+        scanApps {
+            // Берём всё найденное: и пользовательские, и системные
+            val all = (userAppsCache + systemAppsCache).filter { it.cacheBytes > 0 }
+            if (all.isEmpty()) {
+                findViewById<TextView>(R.id.tv_status).text = "Кэша для очистки не найдено"
+                Toast.makeText(this, "Кэша для очистки не найдено", Toast.LENGTH_SHORT).show()
+                return@scanApps
+            }
 
-        // Берём всё найденное: и пользовательские, и системные
-        val all = (userAppsCache + systemAppsCache).filter { it.cacheBytes > 0 }
-        if (all.isEmpty()) {
-            findViewById<TextView>(R.id.tv_status).text = "Кэша для очистки не найдено"
-            Toast.makeText(this, "Кэша для очистки не найдено", Toast.LENGTH_SHORT).show()
-            return
+            // Отмечаем всё в адаптере, чтобы UI выглядел согласованно
+            if (!adapter.allSelected) {
+                adapter.toggleAll()
+                onSelectionChanged()
+            }
+
+            // Дальше — обычный путь очистки со всеми проверками разрешений
+            startClearing()
         }
-
-        // Отмечаем всё в адаптере, чтобы UI выглядел согласованно
-        if (!adapter.allSelected) {
-            adapter.toggleAll()
-            onSelectionChanged()
-        }
-
-        // Дальше — обычный путь очистки со всеми проверками разрешений
-        startClearing()
     }
 
     // --- Пошаговый проводник по разрешениям ---
@@ -802,7 +807,13 @@ class MainActivity : AppCompatActivity() {
 
     // --- Скан ---
 
-    private fun scanApps() {
+    /**
+     * Скан приложений. Тяжёлая часть — перебор приложений и замеры кэша —
+     * выполняется в фоновом потоке, поэтому интерфейс не замирает.
+     * Когда данные готовы, они применяются в UI-потоке,
+     * после чего вызывается колбэк onDone (если передан).
+     */
+    private fun scanApps(onDone: (() -> Unit)? = null) {
         val status = findViewById<TextView>(R.id.tv_status)
 
         if (!hasUsageAccess()) {
@@ -813,9 +824,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        if (scanning) return
+        scanning = true
+
         status.text = "Сканирую..."
         Logger.log(this, Logger.Level.INFO, "=== Скан ===")
-        Logger.log(this, Logger.Level.INFO, "Скан начат")
+        Logger.log(this, Logger.Level.INFO, "Скан начат (фоновый поток)")
 
         val forceUserPackages = setOf(
             "com.android.chrome",              // Chrome
@@ -823,70 +837,91 @@ class MainActivity : AppCompatActivity() {
             "com.google.android.youtube"       // YouTube
         )
 
-        userAppsCache.clear()
-        systemAppsCache.clear()
+        // Вся тяжёлая работа — в фоновом потоке: перебор приложений и замеры кэша
+        Thread {
+            val freshUser = mutableListOf<AppInfo>()
+            val freshSystem = mutableListOf<AppInfo>()
+            var skippedSmall = 0
 
-        val pm = packageManager
-        val installed = pm.getInstalledApplications(0)
+            try {
+                val pm = packageManager
+                val installed = pm.getInstalledApplications(0)
 
-        var skippedSmall = 0
+                for (info in installed) {
+                    val name = try { pm.getApplicationLabel(info).toString() } catch (_: Exception) { info.packageName }
+                    val icon = try { pm.getApplicationIcon(info) } catch (_: Exception) { null }
 
-        for (info in installed) {
-            val name = try { pm.getApplicationLabel(info).toString() } catch (_: Exception) { info.packageName }
-            val icon = try { pm.getApplicationIcon(info) } catch (_: Exception) { null }
+                    val cache = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        try {
+                            val ssm = getSystemService(StorageStatsManager::class.java)
+                            val stats = ssm.queryStatsForUid(info.storageUuid, info.uid)
+                            stats.cacheBytes
+                        } catch (_: Exception) { 0L }
+                    } else 0L
 
-            val cache = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                try {
-                    val ssm = getSystemService(StorageStatsManager::class.java)
-                    val stats = ssm.queryStatsForUid(info.storageUuid, info.uid)
-                    stats.cacheBytes
-                } catch (_: Exception) { 0L }
-            } else 0L
+                    // Фильтр: пропускаем приложения, у которых кэш меньше 1 МБ
+                    if (cache < MIN_CACHE_BYTES) {
+                        skippedSmall++
+                        continue
+                    }
 
-            // Фильтр: пропускаем приложения, у которых кэш меньше 1 МБ
-            if (cache < MIN_CACHE_BYTES) {
-                skippedSmall++
-                continue
+                    // Запоминаем uid и хранилище — по ним будем делать повторный замер после очистки
+                    val item = AppInfo(
+                        name, info.packageName, cache,
+                        icon = icon,
+                        uid = info.uid,
+                        storageUuid = info.storageUuid
+                    )
+
+                    if (forceUserPackages.contains(info.packageName)) {
+                        freshUser.add(item)
+                        continue
+                    }
+
+                    if (info.flags and ApplicationInfo.FLAG_SYSTEM == 0) {
+                        freshUser.add(item)
+                    } else {
+                        freshSystem.add(item)
+                    }
+                }
+
+                freshUser.sortByDescending { it.cacheBytes }
+                freshSystem.sortByDescending { it.cacheBytes }
+            } catch (e: Exception) {
+                Logger.log(this, Logger.Level.ERROR, "Скан упал: ${e.message}")
             }
 
-            // Запоминаем uid и хранилище — по ним будем делать повторный замер после очистки
-            val item = AppInfo(
-                name, info.packageName, cache,
-                icon = icon,
-                uid = info.uid,
-                storageUuid = info.storageUuid
-            )
+            // Результаты применяем в UI-потоке: интерфейс обновится мгновенно,
+            // как только данные готовы — без заморозки
+            runOnUiThread {
+                scanning = false
+                if (isDestroyed) return@runOnUiThread
 
-            if (forceUserPackages.contains(info.packageName)) {
-                userAppsCache.add(item)
-                continue
+                userAppsCache.clear()
+                userAppsCache.addAll(freshUser)
+                systemAppsCache.clear()
+                systemAppsCache.addAll(freshSystem)
+
+                clearList = userAppsCache + systemAppsCache
+
+                refreshDisplay()
+                runListAnimation()
+                updateStorageStats()
+                updateCacheStats()
+
+                val withCache = clearList.size
+                val totalCacheBytes = clearList.sumOf { it.cacheBytes }
+                status.text = "Приложений с кэшем от 1 МБ: $withCache (установленных ${userAppsCache.size}, системных ${systemAppsCache.size}). Мелких пропущено: $skippedSmall"
+                Logger.log(
+                    this,
+                    Logger.Level.INFO,
+                    "Скан завершён: найдено $withCache, суммарный кэш ${formatGb(totalCacheBytes)}, пропущено мелких $skippedSmall"
+                )
+
+                // Колбэк для тех, кто ждал окончания скана (например, автоочистка с плитки)
+                onDone?.invoke()
             }
-
-            if (info.flags and ApplicationInfo.FLAG_SYSTEM == 0) {
-                userAppsCache.add(item)
-            } else {
-                systemAppsCache.add(item)
-            }
-        }
-
-        userAppsCache.sortByDescending { it.cacheBytes }
-        systemAppsCache.sortByDescending { it.cacheBytes }
-
-        clearList = userAppsCache + systemAppsCache
-
-        refreshDisplay()
-        runListAnimation()
-        updateStorageStats()
-        updateCacheStats()
-
-        val withCache = clearList.size
-        val totalCacheBytes = clearList.sumOf { it.cacheBytes }
-        status.text = "Приложений с кэшем от 1 МБ: $withCache (установленных ${userAppsCache.size}, системных ${systemAppsCache.size}). Мелких пропущено: $skippedSmall"
-        Logger.log(
-            this,
-            Logger.Level.INFO,
-            "Скан завершён: найдено $withCache, суммарный кэш ${formatGb(totalCacheBytes)}, пропущено мелких $skippedSmall"
-        )
+        }.start()
     }
 
     // Каскадное появление списка после каждого скана
@@ -1234,7 +1269,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Освобождено: ${formatGb(freedTotal)}", Toast.LENGTH_LONG).show()
 
             // Пересканируем чуть позже: сначала шторка успеет погаснуть,
-            // а тяжёлый замер кэша не застынет поверх неё
+            // а фоновый замер кэша не застынет поверх неё
             handler.postDelayed({
                 if (!isDestroyed) scanApps()
             }, 100)
