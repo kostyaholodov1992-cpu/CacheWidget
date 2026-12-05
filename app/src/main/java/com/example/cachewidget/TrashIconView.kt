@@ -99,9 +99,9 @@ class TrashIconView @JvmOverloads constructor(
 
         // Корзина шире прежней: 0.68 стороны вместо 0.56
         val bodyW = side * 0.68f
-        val bodyH = side * 0.46f
-        val bodyTop = cy - bodyH * 0.18f
-        val bodyBottom = cy + bodyH * 0.62f
+        val bodyH = side * 0.62f
+        val bodyTop = cy - bodyH * 0.32f
+        val bodyBottom = cy + bodyH * 0.58f
         val botW = bodyW * 0.84f
 
         val body = Path().apply {
