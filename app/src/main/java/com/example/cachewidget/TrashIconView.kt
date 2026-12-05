@@ -97,11 +97,12 @@ class TrashIconView @JvmOverloads constructor(
         val cx = w / 2f
         val cy = h / 2f
 
-        val bodyW = side * 0.56f
-        val bodyH = side * 0.44f
+        // Корзина шире прежней: 0.68 стороны вместо 0.56
+        val bodyW = side * 0.68f
+        val bodyH = side * 0.46f
         val bodyTop = cy - bodyH * 0.18f
         val bodyBottom = cy + bodyH * 0.62f
-        val botW = bodyW * 0.82f
+        val botW = bodyW * 0.84f
 
         val body = Path().apply {
             moveTo(cx - bodyW / 2f, bodyTop)
@@ -134,8 +135,8 @@ class TrashIconView @JvmOverloads constructor(
         val ribTop = bodyTop + (bodyBottom - bodyTop) * 0.2f
         val ribBottom = bodyBottom - (bodyBottom - bodyTop) * 0.1f
         paint.strokeWidth = side * 0.05f
-        canvas.drawLine(cx - bodyW * 0.18f, ribTop, cx - botW * 0.16f, ribBottom, paint)
-        canvas.drawLine(cx + bodyW * 0.18f, ribTop, cx + botW * 0.16f, ribBottom, paint)
+        canvas.drawLine(cx - bodyW * 0.16f, ribTop, cx - botW * 0.15f, ribBottom, paint)
+        canvas.drawLine(cx + bodyW * 0.16f, ribTop, cx + botW * 0.15f, ribBottom, paint)
 
         // Крышка: вращается вокруг левого края, открывается назад
         val lidW = bodyW * 1.25f
