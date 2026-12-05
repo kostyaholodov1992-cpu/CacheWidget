@@ -10,8 +10,9 @@ import android.util.AttributeSet
 import android.view.View
 
 /**
- * Диск в кольце «Хранилище». Крутится по часовой стрелке четвертями:
- * четверть оборота — короткая остановка — следующая четверть.
+ * Диск в кольце «Хранилище». Скруглённый квадрат стоит на месте,
+ * а круг с зелёной меткой внутри крутится по часовой стрелке
+ * четвертями: четверть оборота — короткая остановка — следующая.
  */
 class DiskIconView @JvmOverloads constructor(
     context: Context,
@@ -80,25 +81,25 @@ class DiskIconView @JvmOverloads constructor(
         val cy = h / 2f
         val r = side * 0.34f
 
-        canvas.save()
-        canvas.translate(cx, cy)
-        canvas.rotate(angle) // положительный угол — по часовой стрелке
-
-        // Скруглённый квадрат — корпус диска
+        // Квадрат-корпус НЕ вращается — рисуем его до поворота
         paint.color = mainColor
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = side * 0.08f
         paint.strokeJoin = Paint.Join.ROUND
-        canvas.drawRoundRect(RectF(-r, -r, r, r), r * 0.28f, r * 0.28f, paint)
+        canvas.drawRoundRect(RectF(cx - r, cy - r, cx + r, cy + r), r * 0.28f, r * 0.28f, paint)
 
-        // Круг внутри — пластина
+        // Вращается только круг с зелёной точкой
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(angle) // положительный угол — по часовой стрелке
+
         paint.strokeWidth = side * 0.06f
         canvas.drawCircle(0f, 0f, r * 0.45f, paint)
 
-        // Метка в правом нижнем углу — акцентным цветом
+        // Зелёная метка на круге — она и выдаёт вращение
         paint.style = Paint.Style.FILL
         paint.color = accentColor
-        canvas.drawCircle(r * 0.55f, r * 0.55f, side * 0.05f, paint)
+        canvas.drawCircle(r * 0.45f, 0f, side * 0.05f, paint)
 
         canvas.restore()
     }
