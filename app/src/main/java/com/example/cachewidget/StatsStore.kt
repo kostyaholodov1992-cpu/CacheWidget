@@ -1,6 +1,7 @@
 package com.example.cachewidget
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -11,7 +12,7 @@ object StatsStore {
     private const val PREFS = "stats"
 
     data class DayStat(val label: String, val totalBytes: Long)
-    data class TopApp(val name: String, val bytes: Long)
+    data class TopApp(val name: String, val pkg: String, val bytes: Long)
 
     private fun dayKey(cal: Calendar): String {
         val y = cal.get(Calendar.YEAR)
@@ -23,6 +24,8 @@ object StatsStore {
     /**
      * Дневной снимок: суммарный кэш + топ-15 приложений.
      * Вызывается после каждого скана; за один день хранится последний снимок.
+     * Для каждого приложения запоминаем и имя, и пакет — по пакету потом
+     * достанем настоящий ярлык для топа прожорливых.
      */
     fun recordSnapshot(context: Context, apps: List<AppInfo>) {
         try {
@@ -30,8 +33,14 @@ object StatsStore {
             val root = JSONObject()
             root.put("total", apps.sumOf { it.cacheBytes })
 
-            val arr = JSONObject()
-            apps.sortedByDescending { it.cacheBytes }.take(15).forEach { arr.put(it.name, it.cacheBytes) }
+            val arr = JSONArray()
+            apps.sortedByDescending { it.cacheBytes }.take(15).forEach { app ->
+                val o = JSONObject()
+                o.put("name", app.name)
+                o.put("pkg", app.packageName)
+                o.put("bytes", app.cacheBytes)
+                arr.put(o)
+            }
             root.put("apps", arr)
 
             prefs.edit().putString("day_" + dayKey(Calendar.getInstance()), root.toString()).apply()
@@ -64,10 +73,13 @@ object StatsStore {
         return result
     }
 
-    /** Топ прожорливых: максимум кэша приложения за неделю. */
+    /**
+     * Топ прожорливых: максимум кэша приложения за неделю.
+     * Группируем по пакету, запоминаем свежее имя приложения.
+     */
     fun getTopEaters(context: Context): List<TopApp> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val maxByApp = mutableMapOf<String, Long>()
+        val maxByPkg = mutableMapOf<String, TopApp>()
         val cut = Calendar.getInstance()
         cut.add(Calendar.DAY_OF_MONTH, -7)
         val cutKey = "day_" + dayKey(cut)
@@ -75,16 +87,21 @@ object StatsStore {
             if (!k.startsWith("day_") || k < cutKey) continue
             val text = v as? String ?: continue
             try {
-                val apps = JSONObject(text).optJSONObject("apps") ?: continue
-                val it = apps.keys()
-                while (it.hasNext()) {
-                    val name = it.next()
-                    val b = apps.optLong(name)
-                    if (b > (maxByApp[name] ?: 0L)) maxByApp[name] = b
+                val arr = JSONObject(text).optJSONArray("apps") ?: continue
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val pkg = o.optString("pkg")
+                    if (pkg.isEmpty()) continue
+                    val name = o.optString("name", pkg)
+                    val b = o.optLong("bytes")
+                    val existing = maxByPkg[pkg]
+                    if (existing == null || b > existing.bytes) {
+                        maxByPkg[pkg] = TopApp(name, pkg, b)
+                    }
                 }
             } catch (_: Exception) {}
         }
-        return maxByApp.map { TopApp(it.key, it.value) }.sortedByDescending { it.bytes }.take(5)
+        return maxByPkg.values.sortedByDescending { it.bytes }.take(5)
     }
 
     /** Полный сброс: недельные снимки + счётчик «освобождено за всё время». */
