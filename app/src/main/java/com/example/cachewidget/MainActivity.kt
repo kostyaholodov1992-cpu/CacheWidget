@@ -97,7 +97,7 @@ class MainActivity : AppCompatActivity() {
     private var advancedToken = -1
     private val handler = Handler(Looper.getMainLooper())
 
-    // Суммарно реально освобождено за текущую очистку (по замерам до/после)
+    // Суммарно реально освобождённого кэша за текущую очистку (по замерам до/после)
     private var freedTotal = 0L
 
     private var pendingClear = false
@@ -126,6 +126,10 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var checkBoxSelectAll: CheckBox
     private lateinit var selectedCount: TextView
+
+    // Вторая строка статуса: «(установленных …, системных …)» после скана,
+    // «Очищено приложений …» после очистки
+    private lateinit var tvStatusSub: TextView
 
     // Карточки статистики
     private lateinit var tvCachePercent: TextView
@@ -187,6 +191,7 @@ class MainActivity : AppCompatActivity() {
 
         checkBoxSelectAll = findViewById(R.id.checkBoxSelectAll)
         selectedCount = findViewById(R.id.selectedCount)
+        tvStatusSub = findViewById(R.id.tv_status_sub)
 
         // Кольца из разметки называются pb_cache и pb_storage
         ringCache = findViewById(R.id.pb_cache)
@@ -300,7 +305,7 @@ class MainActivity : AppCompatActivity() {
             // Берём всё найденное: и пользовательские, и системные
             val all = (userAppsCache + systemAppsCache).filter { it.cacheBytes > 0 }
             if (all.isEmpty()) {
-                findViewById<TextView>(R.id.tv_status).text = "Кэша для очистки не найдено"
+                setStatus("Кэша для очистки не найдено")
                 Toast.makeText(this, "Кэша для очистки не найдено", Toast.LENGTH_SHORT).show()
                 return@scanApps
             }
@@ -313,6 +318,23 @@ class MainActivity : AppCompatActivity() {
 
             // Дальше — обычный путь очистки со всеми проверками разрешений
             startClearing()
+        }
+    }
+
+    // --- Статус в две строки ---
+
+    /**
+     * Главная строка статуса — жирная, по центру.
+     * Если передана sub — под ней появляется серая строка,
+     * если нет — вторая строка прячется, чтобы не висела пустой.
+     */
+    private fun setStatus(main: String, sub: String? = null) {
+        findViewById<TextView>(R.id.tv_status).text = main
+        if (sub != null) {
+            tvStatusSub.visibility = View.VISIBLE
+            tvStatusSub.text = sub
+        } else {
+            tvStatusSub.visibility = View.GONE
         }
     }
 
@@ -730,7 +752,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val f = File(filesDir, "error_log.txt")
             if (f.exists()) {
-                findViewById<TextView>(R.id.tv_status).text = f.readText().take(400)
+                setStatus(f.readText().take(400))
                 f.delete()
             }
         } catch (_: Exception) {}
@@ -938,6 +960,8 @@ class MainActivity : AppCompatActivity() {
     private fun startScanDots() {
         stopScanDots()
         val status = findViewById<TextView>(R.id.tv_status)
+        // Во время скана вторая строка не нужна — прячем, чтобы не висела под точками
+        tvStatusSub.visibility = View.GONE
         scanDotsCount = 0
         val r = object : Runnable {
             override fun run() {
@@ -971,11 +995,9 @@ class MainActivity : AppCompatActivity() {
      * после чего вызывается колбэк onDone (если передан).
      */
     private fun scanApps(onDone: (() -> Unit)? = null) {
-        val status = findViewById<TextView>(R.id.tv_status)
-
         if (!hasUsageAccess()) {
             Logger.log(this, Logger.Level.WARN, "Скан отменён: нет доступа к данным об использовании")
-            status.text = "Включите «Доступ к данным об использовании»"
+            setStatus("Включите «Доступ к данным об использовании»")
             Toast.makeText(this, "Разрешите приложению доступ к данным об использовании", Toast.LENGTH_LONG).show()
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             return
@@ -1076,7 +1098,10 @@ class MainActivity : AppCompatActivity() {
 
                 val withCache = clearList.size
                 val totalCacheBytes = clearList.sumOf { it.cacheBytes }
-                status.text = "Приложений с кэшем: $withCache (установленных ${userAppsCache.size}, системных ${systemAppsCache.size})"
+                setStatus(
+                    "Приложений с кэшем: $withCache",
+                    "(установленных ${userAppsCache.size}, системных ${systemAppsCache.size})"
+                )
                 Logger.log(
                     this,
                     Logger.Level.INFO,
@@ -1226,8 +1251,6 @@ class MainActivity : AppCompatActivity() {
     // --- Очистка ---
 
     private fun startClearing() {
-        val status = findViewById<TextView>(R.id.tv_status)
-
         if (!isAccessibilityEnabled()) {
             Logger.log(this, Logger.Level.WARN, "Очистка отменена: нет службы доступности")
             // Пункт ⋮ появляется только после запрета на экране доступности.
@@ -1241,7 +1264,7 @@ class MainActivity : AppCompatActivity() {
                 ).show()
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             } else {
-                status.text = "Включите службу специальных возможностей"
+                setStatus("Включите службу специальных возможностей")
                 Toast.makeText(this, "Сначала включите службу в настройках", Toast.LENGTH_LONG).show()
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
@@ -1252,7 +1275,7 @@ class MainActivity : AppCompatActivity() {
         val selected = adapter.getSelectedApps()
         if (selected.isEmpty()) {
             Logger.log(this, Logger.Level.WARN, "Очистка отменена: не выбрано ни одного приложения")
-            status.text = "Выберите приложения галочками"
+            setStatus("Выберите приложения галочками")
             Toast.makeText(this, "Отметьте хотя бы одно приложение", Toast.LENGTH_SHORT).show()
             return
         }
@@ -1261,14 +1284,14 @@ class MainActivity : AppCompatActivity() {
         clearList = selected.filter { it.cacheBytes > 0 }
         if (clearList.isEmpty()) {
             Logger.log(this, Logger.Level.WARN, "Очистка отменена: у выбранных нет кэша")
-            status.text = "У выбранных приложений нет кэша"
+            setStatus("У выбранных приложений нет кэша")
             return
         }
 
         if (!Settings.canDrawOverlays(this)) {
             Logger.log(this, Logger.Level.WARN, "Очистка отложена: нет разрешения поверх окон")
             pendingClear = true
-            status.text = "Дайте разрешение «Поверх других окон» и вернитесь"
+            setStatus("Дайте разрешение «Поверх других окон» и вернитесь")
             Toast.makeText(this, "Включите тумблер и нажмите «Назад» — очистка начнётся сама", Toast.LENGTH_LONG).show()
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -1331,7 +1354,7 @@ class MainActivity : AppCompatActivity() {
             if (freedTotal > 0) {
                 Logger.log(this, Logger.Level.INFO, "До остановки успели освободить: ${formatGb(freedTotal)}")
             }
-            findViewById<TextView>(R.id.tv_status).text = "Очистка остановлена"
+            setStatus("Очистка остановлена")
             Toast.makeText(this, "Очистка остановлена", Toast.LENGTH_SHORT).show()
         }
     }
@@ -1548,8 +1571,10 @@ class MainActivity : AppCompatActivity() {
                 "Сводка: обработано $cleaned приложений, реально освобождено ${formatGb(freedTotal)}"
             )
 
-            findViewById<TextView>(R.id.tv_status).text =
-                "Готово! Очищено приложений: $cleaned. Освобождено: ${formatGb(freedTotal)}"
+            setStatus(
+                "Готово!",
+                "Очищено приложений: $cleaned · Освобождено: ${formatGb(freedTotal)}"
+            )
             Toast.makeText(this, "Освобождено: ${formatGb(freedTotal)}", Toast.LENGTH_LONG).show()
 
             // Кольца делают «выдох» — отклик на завершённую уборку
