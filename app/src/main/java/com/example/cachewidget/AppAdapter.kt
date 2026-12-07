@@ -88,6 +88,16 @@ class AppAdapter(
         onSelectionChanged()
     }
 
+    /**
+     * Полный сброс выбора: после завершённой очистки галочки больше не нужны —
+     * кэш обработанных приложений уже пуст. Обновляем и счётчик «X из Y».
+     */
+    fun clearSelection() {
+        selectedPackages.clear()
+        notifyDataSetChanged()
+        onSelectionChanged()
+    }
+
     val allSelected: Boolean
         get() {
             val appItems = items.filter { !it.isHeader }
