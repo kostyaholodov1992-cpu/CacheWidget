@@ -129,6 +129,10 @@ class MainActivity : AppCompatActivity() {
     private var overlayStopButton: Button? = null
     private var stopPulse: ObjectAnimator? = null
 
+    // Тикающий счётчик: цифра «Освобождено» растёт плавно, а не прыгает
+    private var freedTicker: ValueAnimator? = null
+    private var shownFreed = 0L
+
     private lateinit var prefs: SharedPreferences
 
     private lateinit var checkBoxSelectAll: CheckBox
@@ -574,21 +578,17 @@ class MainActivity : AppCompatActivity() {
     private fun showMenu(anchor: android.view.View) {
         val popup = PopupMenu(this, anchor)
 
-        // Список пунктов: (id, текст)
+        // Порядок пунктов задан явно: «Статистика» идёт сразу после «Темы».
+        // Сортировку по длине убрали: она перетасовывала бы пункты
         val items = listOf(
             Pair(1, "Настройки доступности"),
             Pair(2, "Тема"),
+            Pair(5, "Статистика"),
             Pair(3, if (ClearCacheAccessibilityService.manualMode) "Ручная очистка: вкл ✓" else "Ручная очистка: выкл"),
             Pair(4, "Журнал работы")
         )
 
-        // Сортировка по длине текста: от коротких пунктов к длинным
-        val sortedItems = items.sortedWith(
-            compareBy<Pair<Int, String>> { it.second.length }.thenBy { it.second }
-        )
-
-        // Добавляем пункты в меню уже отсортированными
-        for ((id, text) in sortedItems) {
+        for ((id, text) in items) {
             popup.menu.add(Menu.NONE, id, Menu.NONE, text)
         }
 
@@ -607,6 +607,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 2 -> {
                     showThemePanel()
+                    true
+                }
+                5 -> {
+                    startActivity(Intent(this, StatsActivity::class.java))
                     true
                 }
                 3 -> {
@@ -1159,6 +1163,9 @@ class MainActivity : AppCompatActivity() {
                 updateStorageStats()
                 updateCacheStats()
 
+                // Дневной снимок для недельного графика в «Статистике»
+                StatsStore.recordSnapshot(this, clearList.filter { it.cacheBytes > 0 })
+
                 val withCache = clearList.size
                 val totalCacheBytes = clearList.sumOf { it.cacheBytes }
                 setStatus(
@@ -1380,6 +1387,11 @@ class MainActivity : AppCompatActivity() {
         token = 0
         advancedToken = -1
         freedTotal = 0
+
+        // Тикающий счётчик стартует с нуля
+        shownFreed = 0
+        freedTicker?.cancel()
+
         ClearCacheAccessibilityService.isRunning = true
 
         val totalBytes = clearList.sumOf { it.cacheBytes }
@@ -1409,6 +1421,10 @@ class MainActivity : AppCompatActivity() {
         ClearCacheAccessibilityService.currentTask = null
         pendingClear = false
         permissionGuideActive = false
+
+        // Останавливаем тикающий счётчик
+        freedTicker?.cancel()
+
         hideOverlay()
 
         // Корзина и диск возвращаются в исходное состояние
@@ -1538,20 +1554,47 @@ class MainActivity : AppCompatActivity() {
             tv.animate().alpha(1f).setDuration(250).start()
         }
 
-        // Обновляем полосу прогресса и счётчик с реально освобождённым объёмом
-        if (clearList.isNotEmpty()) {
-            val done = clearIndex.coerceAtLeast(0)
-            val percent = (done * 100 / clearList.size)
-            overlayProgressBar?.progress = percent
-            // Корзина наполняется вместе с прогрессом очистки
-            iconTrash.setFill(percent / 100f)
-            overlayProgressText?.text = "Готово: $done из ${clearList.size} ($percent%) · Освобождено: ${formatGb(freedTotal)}"
+        updateOverlayFreedText()
+    }
+
+    // Строка «Готово: X из Y · Освобождено: …» — из текущего показанного значения
+    private fun updateOverlayFreedText() {
+        if (clearList.isEmpty()) return
+        val done = clearIndex.coerceAtLeast(0)
+        val percent = done * 100 / clearList.size
+        overlayProgressBar?.progress = percent
+        iconTrash.setFill(percent / 100f)
+        overlayProgressText?.text =
+            "Готово: $done из ${clearList.size} ($percent%) · Освобождено: ${formatGb(shownFreed)}"
+    }
+
+    // Плавно докручиваем показанную цифру до актуального freedTotal
+    private fun animateFreedTicker() {
+        freedTicker?.cancel()
+        val from = shownFreed
+        val to = freedTotal
+        if (from == to) {
+            updateOverlayFreedText()
+            return
+        }
+        freedTicker = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 450
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                shownFreed = from + ((to - from) * t).toLong()
+                updateOverlayFreedText()
+            }
+            start()
         }
     }
 
     private fun hideOverlay() {
         stopPulse?.cancel()
         stopPulse = null
+
+        // Останавливаем тикающий счётчик
+        freedTicker?.cancel()
+        freedTicker = null
 
         val view = overlayView
         if (view != null) {
@@ -1612,6 +1655,9 @@ class MainActivity : AppCompatActivity() {
             val after = getRealCacheSize(processed)
             val freed = (processed.cacheBytes - after).coerceAtLeast(0)
             freedTotal += freed
+
+            // Цифра «Освобождено» плавно догоняет реальное значение
+            animateFreedTicker()
 
             // Запоминаем свежий размер кэша прямо в объекте списка:
             // цифры на экране обновятся мгновенно, без ожидания пересчёта системы
