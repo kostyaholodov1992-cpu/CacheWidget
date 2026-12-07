@@ -112,8 +112,7 @@ object StatsStore {
             .edit().remove("freed_total_bytes").apply()
     }
 
-        /**
-        fun formatBytes(bytes: Long): String = when {
+    fun formatBytes(bytes: Long): String = when {
         bytes >= 1073741824L -> String.format(Locale.US, "%.2f GB", bytes / 1073741824.0)
         bytes >= 1048576L -> String.format(Locale.US, "%.2f MB", bytes / 1048576.0)
         bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
@@ -129,4 +128,3 @@ object StatsStore {
         else -> String.format(Locale.US, "%.2f MB", bytes / 1048576.0)
     }
 }
-
