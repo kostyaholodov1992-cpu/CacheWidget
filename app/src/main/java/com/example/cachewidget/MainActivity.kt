@@ -476,9 +476,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Живой чек-лист разрешений: выполненные пункты — серым с галочкой,
-     * следующий — жирным со стрелкой. Кнопка «Открыть» ведёт ровно туда,
-     * куда указывает подсвеченная строка.
+     * Живой чек-лист разрешений: выполненные пункты — с зелёной галочкой
+     * (как сектор на кружках), следующий — жирный со стрелкой.
+     * Кнопка «Открыть» ведёт ровно туда, куда указывает подсвеченная строка.
      */
     private fun showPermissionProgress(next: Int, onOpen: () -> Unit) {
         val stepNames = mapOf(
@@ -490,17 +490,29 @@ class MainActivity : AppCompatActivity() {
         val missing = missingPermissions()
         val done = setOf(0, 3, 1, 2).filter { it !in missing }.toSet()
 
+        // Зелёный — как сектор на кружках, серый — для текста выполненных пунктов
+        val green = ContextCompat.getColor(this, R.color.tone_calm)
+        val grey = 0xFF8E8E8E.toInt()
+
         val sb = SpannableStringBuilder()
         for (step in listOf(0, 3, 1, 2)) {
             val label = stepNames[step] ?: continue
             when {
                 step in done -> {
-                    // Готово: серым, чтобы визуально ушло на второй план
-                    val start = sb.length
-                    sb.append("✓  ").append(label).append("\n")
+                    // Галочка — зелёная, текст пункта — серый: выполненное
+                    // сразу видно, но не спорит со следующим шагом
+                    val markStart = sb.length
+                    sb.append("✓  ")
                     sb.setSpan(
-                        ForegroundColorSpan(0xFF8E8E8E.toInt()),
-                        start, sb.length,
+                        ForegroundColorSpan(green),
+                        markStart, sb.length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    val textStart = sb.length
+                    sb.append(label).append("\n")
+                    sb.setSpan(
+                        ForegroundColorSpan(grey),
+                        textStart, sb.length,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                     )
                 }
@@ -727,7 +739,7 @@ class MainActivity : AppCompatActivity() {
             doStartClearing()
         } else if (permissionGuideActive) {
             // Проводник: после каждого возврата показываем живой чек-лист —
-            // серые пункты уже готовы, жирный со стрелкой — следующий
+            // пункты с зелёными галочками уже готовы, жирный со стрелкой — следующий
             val next = missingPermissions().firstOrNull()
             if (next == null) {
                 permissionGuideActive = false
