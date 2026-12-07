@@ -970,9 +970,17 @@ class MainActivity : AppCompatActivity() {
         scanDotsCount = 0
         val r = object : Runnable {
             override fun run() {
-                // Четыре шага: без точек → одна → две → три → снова без точек
+                // Четыре шага: пусто → одна точка → две → три → снова пусто.
+                // Недостающие точки заменяем неразрывными пробелами: длина строки
+                // постоянна, поэтому слово «Сканирую» стоит на месте и не прыгает
                 scanDotsCount = (scanDotsCount + 1) % 4
-                status.text = "Сканирую" + ".".repeat(scanDotsCount)
+                val dots = when (scanDotsCount) {
+                    1 -> "·\u00A0\u00A0"
+                    2 -> "··\u00A0"
+                    3 -> "···"
+                    else -> "\u00A0\u00A0\u00A0"
+                }
+                status.text = "Сканирую\u00A0$dots"
                 handler.postDelayed(this, 400)
             }
         }
@@ -1017,7 +1025,7 @@ class MainActivity : AppCompatActivity() {
         // Диск оживает только на время скана
         iconDisk.startStepping()
 
-        // Живой статус: точки шагают без точек → одна → две → три, пока идёт скан
+        // Живой статус: точки шагают в фиксированных позициях, пока идёт скан
         startScanDots()
         Logger.log(this, Logger.Level.INFO, "=== Скан ===")
         Logger.log(this, Logger.Level.INFO, "Скан начат (фоновый поток)")
