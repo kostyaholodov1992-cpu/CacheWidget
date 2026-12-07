@@ -13,6 +13,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
             android:text="Освобождено за всё время"
             android:textColor="?android:attr/textColorSecondary"
             android:textSize="14sp" />
@@ -24,6 +25,8 @@
             android:textSize="34sp"
             android:textStyle="bold"
             android:textColor="?android:attr/textColorPrimary"
+            android:layout_gravity="center_horizontal"
+            android:gravity="center"
             android:layout_marginTop="4dp" />
 
         <TextView
