@@ -44,7 +44,8 @@ class StatsActivity : AppCompatActivity() {
         val week = StatsStore.getWeek(this)
         chart.setData(week.map { it.totalBytes }, week.map { it.label })
 
-        findViewById<TextView>(R.id.tv_total_freed).text = StatsStore.formatBytes(
+        // Счётчик «освобождено за всё время»: мегабайты, а от гигабайта — гигабайты
+        findViewById<TextView>(R.id.tv_total_freed).text = StatsStore.formatMb(
             getSharedPreferences("settings", MODE_PRIVATE).getLong("freed_total_bytes", 0L)
         )
 
