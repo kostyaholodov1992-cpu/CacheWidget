@@ -1718,6 +1718,10 @@ class MainActivity : AppCompatActivity() {
             refreshDisplay()
             updateCacheStats()
 
+            // Очистка завершена — галочки больше не нужны: у обработанных
+            // приложений кэш пуст. Сброс обновит и счётчик «X из Y»
+            adapter.clearSelection()
+
             // Полный перескан уходим в тихий фон: система к этому времени
             // закончит пересчёт хранилища, и замеры пройдут быстро
             handler.postDelayed({
