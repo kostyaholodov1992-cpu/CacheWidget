@@ -45,24 +45,33 @@ object StatsStore {
 
             prefs.edit().putString("day_" + dayKey(Calendar.getInstance()), root.toString()).apply()
 
-            // Чистим записи старше недели
-            val cut = Calendar.getInstance()
-            cut.add(Calendar.DAY_OF_MONTH, -6)
-            val cutKey = "day_" + dayKey(cut)
+            // Храним на неделю вперёд: до воскресенья текущей недели включительно,
+            // записи из прошлых недель чистим
+            val cal = Calendar.getInstance()
+            val daysFromMonday = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7 // Пн=0, Вс=6
+            cal.add(Calendar.DAY_OF_MONTH, -(daysFromMonday + 6)) // воскресенье прошлой недели
+            val cutKey = "day_" + dayKey(cal)
             for (k in prefs.all.keys.toList()) {
                 if (k.startsWith("day_") && k < cutKey) prefs.edit().remove(k).apply()
             }
         } catch (_: Exception) {}
     }
 
-    /** Последние 7 дней: подпись дня недели и суммарный кэш. */
+    /** Текущая календарная неделя: от понедельника до воскресенья,
+     *  понедельник — первый столбик. Будние дни вперёд покажут 0 (серый столбик). */
     fun getWeek(context: Context): List<DayStat> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val fmt = SimpleDateFormat("EEE", Locale("ru"))
         val result = mutableListOf<DayStat>()
-        for (i in 6 downTo 0) {
-            val cal = Calendar.getInstance()
-            cal.add(Calendar.DAY_OF_MONTH, -i)
+
+        // Понедельник текущей недели: откатываемся на (день_недели + 5) % 7 дней.
+        // Calendar.MONDAY = 2, поэтому Пн → 0, Вт → 1, … Вс → 6
+        val monday = Calendar.getInstance()
+        monday.add(Calendar.DAY_OF_MONTH, -((monday.get(Calendar.DAY_OF_WEEK) + 5) % 7))
+
+        for (i in 0 until 7) {
+            val cal = monday.clone() as Calendar
+            cal.add(Calendar.DAY_OF_MONTH, i)
             val total = try {
                 prefs.getString("day_" + dayKey(cal), null)
                     ?.let { JSONObject(it).optLong("total") } ?: 0L
