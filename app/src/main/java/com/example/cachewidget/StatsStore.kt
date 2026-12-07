@@ -1,0 +1,104 @@
+package com.example.cachewidget
+
+import android.content.Context
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+object StatsStore {
+
+    private const val PREFS = "stats"
+
+    data class DayStat(val label: String, val totalBytes: Long)
+    data class TopApp(val name: String, val bytes: Long)
+
+    private fun dayKey(cal: Calendar): String {
+        val y = cal.get(Calendar.YEAR)
+        val m = cal.get(Calendar.MONTH) + 1
+        val d = cal.get(Calendar.DAY_OF_MONTH)
+        return String.format(Locale.US, "%04d-%02d-%02d", y, m, d)
+    }
+
+    /**
+     * Дневной снимок: суммарный кэш + топ-15 приложений.
+     * Вызывается после каждого скана; за один день хранится последний снимок.
+     */
+    fun recordSnapshot(context: Context, apps: List<AppInfo>) {
+        try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val root = JSONObject()
+            root.put("total", apps.sumOf { it.cacheBytes })
+
+            val arr = JSONObject()
+            apps.sortedByDescending { it.cacheBytes }.take(15).forEach { arr.put(it.name, it.cacheBytes) }
+            root.put("apps", arr)
+
+            prefs.edit().putString("day_" + dayKey(Calendar.getInstance()), root.toString()).apply()
+
+            // Чистим записи старше недели
+            val cut = Calendar.getInstance()
+            cut.add(Calendar.DAY_OF_MONTH, -6)
+            val cutKey = "day_" + dayKey(cut)
+            for (k in prefs.all.keys.toList()) {
+                if (k.startsWith("day_") && k < cutKey) prefs.edit().remove(k).apply()
+            }
+        } catch (_: Exception) {}
+    }
+
+    /** Последние 7 дней: подпись дня недели и суммарный кэш. */
+    fun getWeek(context: Context): List<DayStat> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val fmt = SimpleDateFormat("EEE", Locale("ru"))
+        val result = mutableListOf<DayStat>()
+        for (i in 6 downTo 0) {
+            val cal = Calendar.getInstance()
+            cal.add(Calendar.DAY_OF_MONTH, -i)
+            val total = try {
+                prefs.getString("day_" + dayKey(cal), null)
+                    ?.let { JSONObject(it).optLong("total") } ?: 0L
+            } catch (_: Exception) { 0L }
+            val label = fmt.format(cal.time).replaceFirstChar { it.uppercase(Locale("ru")) }
+            result.add(DayStat(label, total))
+        }
+        return result
+    }
+
+    /** Топ прожорливых: максимум кэша приложения за неделю. */
+    fun getTopEaters(context: Context): List<TopApp> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val maxByApp = mutableMapOf<String, Long>()
+        val cut = Calendar.getInstance()
+        cut.add(Calendar.DAY_OF_MONTH, -7)
+        val cutKey = "day_" + dayKey(cut)
+        for ((k, v) in prefs.all) {
+            if (!k.startsWith("day_") || k < cutKey) continue
+            val text = v as? String ?: continue
+            try {
+                val apps = JSONObject(text).optJSONObject("apps") ?: continue
+                val it = apps.keys()
+                while (it.hasNext()) {
+                    val name = it.next()
+                    val b = apps.optLong(name)
+                    if (b > (maxByApp[name] ?: 0L)) maxByApp[name] = b
+                }
+            } catch (_: Exception) {}
+        }
+        return maxByApp.map { TopApp(it.key, it.value) }.sortedByDescending { it.bytes }.take(5)
+    }
+
+    /** Полный сброс: недельные снимки + счётчик «освобождено за всё время». */
+    fun clearAll(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        // Ключ счётчика живёт в основных настройках — чистим и его
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .edit().remove("freed_total_bytes").apply()
+    }
+
+    fun formatBytes(bytes: Long): String = when {
+        bytes >= 1073741824L -> String.format(Locale.US, "%.2f GB", bytes / 1073741824.0)
+        bytes >= 1048576L -> String.format(Locale.US, "%.2f MB", bytes / 1048576.0)
+        bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+        else -> "$bytes Б"
+    }
+}
