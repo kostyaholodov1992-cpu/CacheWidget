@@ -101,9 +101,12 @@ class StatsActivity : AppCompatActivity() {
         // Ширина полоски — после того как контейнер замерен
         barHolder.post {
             bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply {
-                width = (barHolder.width * app.bytes / maxBytes).coerceAtLeast((6 * dp).toInt())
+                width = (barHolder.width.toLong() * app.bytes / maxBytes)
+                    .coerceAtLeast((6 * dp).toInt().toLong())
+                    .toInt()
             }
         }
+
         return row
     }
 
