@@ -578,14 +578,15 @@ class MainActivity : AppCompatActivity() {
     private fun showMenu(anchor: android.view.View) {
         val popup = PopupMenu(this, anchor)
 
-        // Порядок пунктов задан явно: «Статистика» идёт сразу после «Темы».
+        // Порядок пунктов задан явно: Тема → Статистика → Журнал →
+        // Ручная очистка → Настройки доступности (внизу, как раньше).
         // Сортировку по длине убрали: она перетасовывала бы пункты
         val items = listOf(
-            Pair(1, "Настройки доступности"),
             Pair(2, "Тема"),
             Pair(5, "Статистика"),
+            Pair(4, "Журнал работы"),
             Pair(3, if (ClearCacheAccessibilityService.manualMode) "Ручная очистка: вкл ✓" else "Ручная очистка: выкл"),
-            Pair(4, "Журнал работы")
+            Pair(1, "Настройки доступности")
         )
 
         for ((id, text) in items) {
