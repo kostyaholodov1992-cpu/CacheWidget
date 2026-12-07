@@ -24,6 +24,7 @@ import android.os.Process
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.Settings
+import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -97,7 +98,7 @@ class MainActivity : AppCompatActivity() {
     private var advancedToken = -1
     private val handler = Handler(Looper.getMainLooper())
 
-    // Суммарно реально освобождённого кэша за текущую очистку (по замерам до/после)
+    // Суммарно реально освобождённый кэш за текущую очистку (по замерам до/после)
     private var freedTotal = 0L
 
     private var pendingClear = false
@@ -967,20 +968,26 @@ class MainActivity : AppCompatActivity() {
         val status = findViewById<TextView>(R.id.tv_status)
         // Во время скана вторая строка не нужна — прячем, чтобы не висела под точками
         tvStatusSub.visibility = View.GONE
+
+        // Текст никогда не меняется: «Сканирую...» из 10 символов.
+        // Точки не добавляются и не убираются — они становятся прозрачными.
+        // Длина строки постоянна, поэтому слово стоит на месте и не прыгает
+        val color = status.currentTextColor
         scanDotsCount = 0
         val r = object : Runnable {
             override fun run() {
-                // Четыре шага: пусто → одна точка → две → три → снова пусто.
-                // Недостающие точки заменяем неразрывными пробелами: длина строки
-                // постоянна, поэтому слово «Сканирую» стоит на месте и не прыгает
+                // Четыре шага: все точки прозрачны → видна одна → две → три → снова все прозрачны
                 scanDotsCount = (scanDotsCount + 1) % 4
-                val dots = when (scanDotsCount) {
-                    1 -> "·\u00A0\u00A0"
-                    2 -> "··\u00A0"
-                    3 -> "···"
-                    else -> "\u00A0\u00A0\u00A0"
+                val sb = SpannableString("Сканирую...")
+                for (i in 7..9) { // позиции трёх точек в строке
+                    val visible = (i - 7) < scanDotsCount
+                    sb.setSpan(
+                        ForegroundColorSpan(if (visible) color else 0x00000000),
+                        i, i + 1,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
                 }
-                status.text = "Сканирую\u00A0$dots"
+                status.text = sb
                 handler.postDelayed(this, 400)
             }
         }
@@ -1025,7 +1032,7 @@ class MainActivity : AppCompatActivity() {
         // Диск оживает только на время скана
         iconDisk.startStepping()
 
-        // Живой статус: точки шагают в фиксированных позициях, пока идёт скан
+        // Живой статус: точки загораются в фиксированных позициях, пока идёт скан
         startScanDots()
         Logger.log(this, Logger.Level.INFO, "=== Скан ===")
         Logger.log(this, Logger.Level.INFO, "Скан начат (фоновый поток)")
