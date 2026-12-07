@@ -252,7 +252,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Волна на «Сканировать» пока спит — проснётся только на время скана.
-        // «Очистить кэш» живёт с волной постоянно
+        // «Очистить» живёт с волной постоянно
         addShimmer(findViewById(R.id.btn_scan), autoStart = false)
         addShimmer(findViewById(R.id.btn_clear))
 
@@ -672,6 +672,11 @@ class MainActivity : AppCompatActivity() {
             Logger.Level.INFO,
             "onResume: usage=${hasUsageAccess()}, a11y=${isAccessibilityEnabled()}, overlay=${Settings.canDrawOverlays(this)}"
         )
+
+        // Подстраховка: диск крутится только во время скана.
+        // Если вернулись в приложение, а скан не идёт — останавливаем
+        if (!scanning) iconDisk.stopStepping()
+
         if (pendingClear && Settings.canDrawOverlays(this)) {
             pendingClear = false
             Toast.makeText(this, "Разрешение получено, начинаю очистку", Toast.LENGTH_SHORT).show()
@@ -1009,6 +1014,9 @@ class MainActivity : AppCompatActivity() {
         // Волна на кнопке «Сканировать» — видна, пока идёт скан
         scanShimmerAnimator?.start()
 
+        // Диск оживает только на время скана
+        iconDisk.startStepping()
+
         // Живой статус: точки шагают без точек → одна → две → три, пока идёт скан
         startScanDots()
         Logger.log(this, Logger.Level.INFO, "=== Скан ===")
@@ -1081,8 +1089,9 @@ class MainActivity : AppCompatActivity() {
                 // Точки остановлены — дальше пишет финальный статус
                 stopScanDots()
 
-                // Скан завершён — волна на кнопке гаснет
+                // Скан завершён — волна гаснет и диск перестаёт крутиться
                 stopScanShimmer()
+                iconDisk.stopStepping()
 
                 userAppsCache.clear()
                 userAppsCache.addAll(freshUser)
@@ -1194,7 +1203,7 @@ class MainActivity : AppCompatActivity() {
         // Полоска света: мягкая по краям, шириной 90dp.
         // Высоту задаём явную, а не MATCH_PARENT: внутри обёртки с wrap_content
         // MATCH_PARENT раздулся бы до высоты всего экрана и унёс кнопку
-        // «Очистить кэш» за нижний край
+        // «Очистить» за нижний край
         val bar = View(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 (90 * resources.displayMetrics.density).toInt(),
@@ -1323,10 +1332,11 @@ class MainActivity : AppCompatActivity() {
             "Очистка начата: ${clearList.size} приложений, примерно ${formatGb(totalBytes)} кэша"
         )
 
-        // Корзина открывает крышку, диск начинает крутиться
+        // Корзина открывает крышку: во время очистки анимируется только она.
+        // Диск на всякий случай останавливаем — он здесь ни при чём
+        iconDisk.stopStepping()
         iconTrash.reset()
         iconTrash.openLid()
-        iconDisk.startStepping()
 
         showOverlay()
         updateOverlayText("Чищу 1 из ${clearList.size}: ${clearList[0].name}")
@@ -1581,7 +1591,7 @@ class MainActivity : AppCompatActivity() {
             ringCache.breathe()
             ringStorage.breathe()
 
-            // Корзина закрывает крышку и остаётся пустой, диск останавливается
+            // Корзина закрывает крышку и остаётся пустой, диск остаётся на месте
             iconTrash.closeAndEmpty()
             iconDisk.stopStepping()
 
