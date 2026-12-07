@@ -25,6 +25,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Экран статистики: график за неделю, счётчик, топ прожорливых -->
+        <activity
+            android:name=".StatsActivity"
+            android:exported="false" />
+
         <!-- Плитка в шторке (Quick Settings) -->
         <service
             android:name=".QuickCleanTileService"
