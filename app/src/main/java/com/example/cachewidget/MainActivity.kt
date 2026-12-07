@@ -979,8 +979,8 @@ class MainActivity : AppCompatActivity() {
                 // Четыре шага: все точки прозрачны → видна одна → две → три → снова все прозрачны
                 scanDotsCount = (scanDotsCount + 1) % 4
                 val sb = SpannableString("Сканирую...")
-                for (i in 7..9) { // позиции трёх точек в строке
-                    val visible = (i - 7) < scanDotsCount
+                for (i in 8..10) { // позиции трёх точек в строке
+                    val visible = (i - 8) < scanDotsCount
                     sb.setSpan(
                         ForegroundColorSpan(if (visible) color else 0x00000000),
                         i, i + 1,
