@@ -256,7 +256,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginBottom="8dp"
-        android:text="Очистить кэш"
+        android:text="Очистить"
         android:textStyle="bold"
         app:cornerRadius="8dp"
         style="@style/Widget.Material3.Button" />
