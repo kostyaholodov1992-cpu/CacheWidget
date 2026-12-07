@@ -65,6 +65,12 @@ class MainActivity : AppCompatActivity() {
         // Пауза перед замером кэша: системе нужно время обновить статистику хранилища
         private const val MEASURE_DELAY_MS = 600L
 
+        // Сколько живёт сводка после скана, прежде чем раствориться
+        private const val SCAN_STATUS_TIMEOUT_MS = 3000L
+
+        // Сколько живёт «Готово!» после очистки
+        private const val DONE_STATUS_TIMEOUT_MS = 5000L
+
         // Ключ для суммарно освобождённого кэша (для достижений)
         private const val KEY_FREED_TOTAL = "freed_total_bytes"
 
@@ -131,6 +137,9 @@ class MainActivity : AppCompatActivity() {
     // Вторая строка статуса: «(установленных …, системных …)» после скана,
     // «Очищено приложений …» после очистки
     private lateinit var tvStatusSub: TextView
+
+    // Отложенное скрытие временных статусов (сводка скана, «Готово!»)
+    private var statusTimeoutRunnable: Runnable? = null
 
     // Карточки статистики
     private lateinit var tvCachePercent: TextView
@@ -330,6 +339,10 @@ class MainActivity : AppCompatActivity() {
      * если нет — вторая строка прячется, чтобы не висела пустой.
      */
     private fun setStatus(main: String, sub: String? = null) {
+        // Новый статус отменяет запланированное скрытие:
+        // если пользователь уже начал новое действие, свежий текст не пострадает
+        stopStatusTimeout()
+
         findViewById<TextView>(R.id.tv_status).text = main
         if (sub != null) {
             tvStatusSub.visibility = View.VISIBLE
@@ -337,6 +350,31 @@ class MainActivity : AppCompatActivity() {
         } else {
             tvStatusSub.visibility = View.GONE
         }
+    }
+
+    /**
+     * Временный статус живёт несколько секунд и растворяется,
+     * чтобы не висеть на экране постоянно.
+     */
+    private fun startStatusTimeout(delayMs: Long) {
+        stopStatusTimeout()
+        val r = object : Runnable {
+            override fun run() {
+                statusTimeoutRunnable = null
+                // Подстраховка: не стираем, если уже пошёл новый скан или очистка
+                if (!scanning && !ClearCacheAccessibilityService.isRunning) {
+                    findViewById<TextView>(R.id.tv_status).text = ""
+                    tvStatusSub.visibility = View.GONE
+                }
+            }
+        }
+        statusTimeoutRunnable = r
+        handler.postDelayed(r, delayMs)
+    }
+
+    private fun stopStatusTimeout() {
+        statusTimeoutRunnable?.let { handler.removeCallbacks(it) }
+        statusTimeoutRunnable = null
     }
 
     // --- Пошаговый проводник по разрешениям ---
@@ -736,6 +774,7 @@ class MainActivity : AppCompatActivity() {
         for (anim in shimmerAnimators) anim.cancel()
         shimmerAnimators.clear()
         stopScanShimmer()
+        stopStatusTimeout()
         try { unregisterReceiver(nextReceiver) } catch (_: Exception) {}
         super.onDestroy()
     }
@@ -979,7 +1018,7 @@ class MainActivity : AppCompatActivity() {
                 // Четыре шага: все точки прозрачны → видна одна → две → три → снова все прозрачны
                 scanDotsCount = (scanDotsCount + 1) % 4
                 val sb = SpannableString("Сканирую...")
-                for (i in 8..10) { // позиции трёх точек в строке
+                for (i in 8..10) { // позиции трёх точек: «Сканирую» — 0..7, точки — 8..10
                     val visible = (i - 8) < scanDotsCount
                     sb.setSpan(
                         ForegroundColorSpan(if (visible) color else 0x00000000),
@@ -1126,6 +1165,10 @@ class MainActivity : AppCompatActivity() {
                     "Приложений с кэшем: $withCache",
                     "(установленных ${userAppsCache.size}, системных ${systemAppsCache.size})"
                 )
+
+                // Сводка после скана живёт несколько секунд и растворяется
+                startStatusTimeout(SCAN_STATUS_TIMEOUT_MS)
+
                 Logger.log(
                     this,
                     Logger.Level.INFO,
@@ -1600,6 +1643,9 @@ class MainActivity : AppCompatActivity() {
                 "Готово!",
                 "Очищено приложений: $cleaned · Освобождено: ${formatGb(freedTotal)}"
             )
+            // «Готово!» тоже живёт несколько секунд и растворяется
+            startStatusTimeout(DONE_STATUS_TIMEOUT_MS)
+
             Toast.makeText(this, "Освобождено: ${formatGb(freedTotal)}", Toast.LENGTH_LONG).show()
 
             // Кольца делают «выдох» — отклик на завершённую уборку
