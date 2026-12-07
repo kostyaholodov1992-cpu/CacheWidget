@@ -1646,8 +1646,6 @@ class MainActivity : AppCompatActivity() {
             // «Готово!» тоже живёт несколько секунд и растворяется
             startStatusTimeout(DONE_STATUS_TIMEOUT_MS)
 
-            Toast.makeText(this, "Освобождено: ${formatGb(freedTotal)}", Toast.LENGTH_LONG).show()
-
             // Кольца делают «выдох» — отклик на завершённую уборку
             ringCache.breathe()
             ringStorage.breathe()
