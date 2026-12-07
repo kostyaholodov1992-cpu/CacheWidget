@@ -7,31 +7,32 @@
     android:padding="16dp"
     android:background="?android:colorBackground">
 
-    <LinearLayout
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
+        android:layout_height="wrap_content">
 
         <TextView
             android:id="@+id/tv_status"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:gravity="center"
             android:textSize="14sp"
             android:textColor="?android:textColorSecondary"
+            android:paddingStart="48dp"
+            android:paddingEnd="48dp"
             android:paddingBottom="8dp" />
 
         <ImageButton
             android:id="@+id/btn_menu"
             android:layout_width="48dp"
             android:layout_height="48dp"
+            android:layout_gravity="end"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Меню"
             android:src="@drawable/ic_more_vert"
             android:tint="?android:textColorPrimary"
             android:scaleType="centerInside" />
-    </LinearLayout>
+    </FrameLayout>
 
     <!-- Две карточки в ряд: кольцо + процент под ним, текст справа -->
     <LinearLayout
