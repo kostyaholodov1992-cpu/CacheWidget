@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -15,6 +16,13 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 class StatsActivity : AppCompatActivity() {
 
     private val dp get() = resources.displayMetrics.density
+
+    // Цвет кнопок приложения — берём из темы, чтобы статистика совпадала с интерфейсом
+    private fun accentColor(): Int {
+        val tv = android.util.TypedValue()
+        theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)
+        return tv.data
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,7 +38,7 @@ class StatsActivity : AppCompatActivity() {
     private fun render() {
         val chart = findViewById<ChartView>(R.id.chart)
         chart.setColors(
-            ContextCompat.getColor(this, R.color.tone_hot),
+            accentColor(),
             ContextCompat.getColor(this, R.color.text_primary)
         )
         val week = StatsStore.getWeek(this)
@@ -68,6 +76,23 @@ class StatsActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+
+        // Настоящий ярлык приложения: по пакету достаём иконку из системы.
+        // Если приложение уже удалено — ставим стандартную заглушку
+        val iconView = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                (40 * dp).toInt(), (40 * dp).toInt()
+            ).apply { setMargins(0, 0, (12 * dp).toInt(), 0) }
+            try {
+                setImageDrawable(packageManager.getApplicationIcon(app.pkg))
+            } catch (_: Exception) {
+                setImageDrawable(ContextCompat.getDrawable(
+                    this@StatsActivity, android.R.drawable.sym_def_app_icon
+                ))
+            }
+        }
+        line.addView(iconView)
+
         line.addView(TextView(this).apply {
             text = "${index + 1}. ${app.name}"
             textSize = 15f
@@ -82,18 +107,19 @@ class StatsActivity : AppCompatActivity() {
         })
         row.addView(line)
 
-        // Полоска — доля от лидера недели
+        // Полоска — доля от лидера недели. Отступ слева 52dp — ровно под
+        // иконку с отступом, чтобы полоска выравнивалась по названию
         val barHolder = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, (6 * dp).toInt()
-            ).apply { setMargins(0, (4 * dp).toInt(), 0, 0) }
+            ).apply { setMargins((52 * dp).toInt(), (4 * dp).toInt(), 0, 0) }
             setBackgroundColor(
                 (0x2A shl 24) or (ContextCompat.getColor(this@StatsActivity, R.color.text_primary) and 0x00FFFFFF)
             )
         }
         val bar = View(this).apply {
             layoutParams = FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT)
-            setBackgroundColor(ContextCompat.getColor(this@StatsActivity, R.color.tone_hot))
+            setBackgroundColor(accentColor())
         }
         barHolder.addView(bar)
         row.addView(barHolder)
