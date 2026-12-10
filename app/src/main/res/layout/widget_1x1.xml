@@ -5,25 +5,26 @@
     android:orientation="vertical"
     android:gravity="center"
     android:background="@drawable/widget_bg_rounded"
-    android:padding="8dp">
+    android:padding="4dp">
 
-    <!-- Крупная иконка, занимает место пропорционально -->
+    <!-- Крупная иконка -->
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="🧹"
-        android:textSize="24sp"
-        android:layout_marginBottom="4dp"/>
+        android:textSize="22sp"
+        android:layout_marginBottom="2dp"/>
 
-    <!-- Кнопка на всю ширину, но не гигантская -->
-    <Button
+    <!-- Короткая подпись: в ячейку 1x1 влезает всегда -->
+    <TextView
         android:id="@+id/widget_action"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:minHeight="32dp"
-        android:text="Очистить кэш"
+        android:gravity="center"
+        android:maxLines="1"
+        android:text="Кэш"
         android:textColor="#FFFFFF"
-        android:textSize="12sp"
+        android:textSize="11sp"
         android:background="@drawable/widget_btn"
         android:paddingVertical="4dp"/>
 </LinearLayout>
