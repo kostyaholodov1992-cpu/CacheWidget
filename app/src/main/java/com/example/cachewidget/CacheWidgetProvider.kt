@@ -22,21 +22,10 @@ open class CacheWidgetProvider : AppWidgetProvider() {
     }
 
     private fun buildClearIntent(context: Context): PendingIntent {
-        val intent = Intent(ACTION_CLEAR_CACHE).apply {
-            setPackage(context.packageName)
-            putExtra("source", "widget")
-        }
-        return PendingIntent.getBroadcast(
-            context,
-            0,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        return buildSharedClearIntent(context)
     }
 
     companion object {
-        const val ACTION_CLEAR_CACHE = "com.example.cachewidget.ACTION_CLEAR_CACHE"
-
         // Обновление всех плиток всех размеров (вызывается из службы после очистки)
         fun updateAllWidgets(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -49,18 +38,22 @@ open class CacheWidgetProvider : AppWidgetProvider() {
                 val ids = manager.getAppWidgetIds(ComponentName(context, providerClass))
                 for (id in ids) {
                     val views = RemoteViews(context.packageName, layout)
-                    views.setOnClickPendingIntent(R.id.widget_action, buildClearIntent(context))
+                    views.setOnClickPendingIntent(R.id.widget_action, buildSharedClearIntent(context))
                     manager.updateAppWidget(id, views)
                 }
             }
         }
 
-        private fun buildClearIntent(context: Context): PendingIntent {
-            val intent = Intent(ACTION_CLEAR_CACHE).apply {
-                setPackage(context.packageName)
-                putExtra("source", "widget")
+        // Тап по виджету открывает MainActivity с командой «начать очистку».
+        // MainActivity принимает эту команду в onCreate / onNewIntent / onResume,
+        // а launchMode="singleTop" в манифесте гарантирует доставку в onNewIntent,
+        // даже если приложение уже открыто
+        private fun buildSharedClearIntent(context: Context): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra("auto_start_clear", true)
             }
-            return PendingIntent.getBroadcast(
+            return PendingIntent.getActivity(
                 context,
                 0,
                 intent,
