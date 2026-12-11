@@ -58,6 +58,8 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
+    enum class ScanKind { USER, SYSTEM, ALL }
+
     companion object {
         // Минимальный размер кэша, чтобы приложение попало в список (1 МБ)
         private const val MIN_CACHE_BYTES: Long = 1024L * 1024L
@@ -270,7 +272,10 @@ class MainActivity : AppCompatActivity() {
         addShimmer(findViewById(R.id.btn_scan), autoStart = false)
         addShimmer(findViewById(R.id.btn_clear))
 
-        findViewById<Button>(R.id.btn_scan).setOnClickListener { scanApps() }
+        // «Сканировать» — только установленные (включая обновлённые системные),
+        // «Системные» — только заводские без апдейтов из Play
+        findViewById<Button>(R.id.btn_scan).setOnClickListener { scanApps(ScanKind.USER) }
+        findViewById<Button>(R.id.btn_scan_system).setOnClickListener { scanApps(ScanKind.SYSTEM) }
 
         findViewById<ImageButton>(R.id.btn_menu).setOnClickListener { view ->
             showMenu(view)
@@ -1069,8 +1074,14 @@ class MainActivity : AppCompatActivity() {
      * выполняется в фоновом потоке, поэтому интерфейс не замирает.
      * Когда данные готовы, они применяются в UI-потоке,
      * после чего вызывается колбэк onDone (если передан).
+     *
+     * kind — что сканировать:
+     *   USER   — только установленные пользователем (плюс обновлённые системные:
+     *            Chrome и другие, пришедшие апдейтом из Play, считаем установленными);
+     *   SYSTEM — только заводские системные без апдейтов;
+     *   ALL    — все подряд (автоочистка с плитки и перескан после очистки).
      */
-    private fun scanApps(onDone: (() -> Unit)? = null) {
+    private fun scanApps(kind: ScanKind = ScanKind.ALL, onDone: (() -> Unit)? = null) {
         if (!hasUsageAccess()) {
             Logger.log(this, Logger.Level.WARN, "Скан отменён: нет доступа к данным об использовании")
             setStatus("Включите «Доступ к данным об использовании»")
@@ -1091,8 +1102,16 @@ class MainActivity : AppCompatActivity() {
         // Живой статус: точки загораются в фиксированных позициях, пока идёт скан
         startScanDots()
         Logger.log(this, Logger.Level.INFO, "=== Скан ===")
-        Logger.log(this, Logger.Level.INFO, "Скан начат (фоновый поток)")
 
+        val kindLabel = when (kind) {
+            ScanKind.USER -> "установленные"
+            ScanKind.SYSTEM -> "системные"
+            ScanKind.ALL -> "все"
+        }
+        Logger.log(this, Logger.Level.INFO, "Скан начат ($kindLabel, фоновый поток)")
+
+        // Эти пакеты всегда считаем «установленными», даже если они системные:
+        // кэш браузера и фото — самый частый и самый интересный для пользователя
         val forceUserPackages = setOf(
             "com.android.chrome",              // Chrome
             "com.google.android.apps.photos",  // Google Фото
@@ -1106,7 +1125,24 @@ class MainActivity : AppCompatActivity() {
 
             try {
                 val pm = packageManager
-                val installed = pm.getInstalledApplications(0)
+
+                // Фильтр по типу скана: при узком скане вторая половина списка
+                // не попадает в цикл — замеры кэша по ней не тратятся
+                val installed = pm.getInstalledApplications(0).filter { info ->
+                    when (kind) {
+                        ScanKind.ALL -> true
+                        ScanKind.USER -> {
+                            val sys = info.flags and ApplicationInfo.FLAG_SYSTEM != 0
+                            val upd = info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
+                            !sys || upd || forceUserPackages.contains(info.packageName)
+                        }
+                        ScanKind.SYSTEM -> {
+                            val sys = info.flags and ApplicationInfo.FLAG_SYSTEM != 0
+                            val upd = info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
+                            sys && !upd && !forceUserPackages.contains(info.packageName)
+                        }
+                    }
+                }
 
                 for (info in installed) {
                     val name = try { pm.getApplicationLabel(info).toString() } catch (_: Exception) { info.packageName }
@@ -1164,10 +1200,16 @@ class MainActivity : AppCompatActivity() {
                 stopScanShimmer()
                 iconDisk.stopStepping()
 
-                userAppsCache.clear()
-                userAppsCache.addAll(freshUser)
-                systemAppsCache.clear()
-                systemAppsCache.addAll(freshSystem)
+                // При узком скане обновляем только свою кучу:
+                // вторая остаётся с прошлых измерений и не затирается нулями
+                if (kind != ScanKind.SYSTEM) {
+                    userAppsCache.clear()
+                    userAppsCache.addAll(freshUser)
+                }
+                if (kind != ScanKind.USER) {
+                    systemAppsCache.clear()
+                    systemAppsCache.addAll(freshSystem)
+                }
 
                 clearList = userAppsCache + systemAppsCache
 
@@ -1181,10 +1223,13 @@ class MainActivity : AppCompatActivity() {
 
                 val withCache = clearList.size
                 val totalCacheBytes = clearList.sumOf { it.cacheBytes }
-                setStatus(
-                    "Приложений с кэшем: $withCache",
-                    "(установленных ${userAppsCache.size}, системных ${systemAppsCache.size})"
-                )
+
+                val sub = when (kind) {
+                    ScanKind.USER -> "(установленных ${userAppsCache.size})"
+                    ScanKind.SYSTEM -> "(системных ${systemAppsCache.size})"
+                    ScanKind.ALL -> "(установленных ${userAppsCache.size}, системных ${systemAppsCache.size})"
+                }
+                setStatus("Приложений с кэшем: $withCache", sub)
 
                 // Сводка после скана живёт несколько секунд и растворяется
                 startStatusTimeout(SCAN_STATUS_TIMEOUT_MS)
@@ -1192,7 +1237,7 @@ class MainActivity : AppCompatActivity() {
                 Logger.log(
                     this,
                     Logger.Level.INFO,
-                    "Скан завершён: найдено $withCache, суммарный кэш ${formatGb(totalCacheBytes)}"
+                    "Скан завершён ($kindLabel): найдено $withCache, суммарный кэш ${formatGb(totalCacheBytes)}"
                 )
 
                 // Колбэк для тех, кто ждал окончания скана (например, автоочистка с плитки)
@@ -1215,21 +1260,27 @@ class MainActivity : AppCompatActivity() {
     private fun refreshDisplay() {
         apps.clear()
 
-        apps.add(
-            AppInfo(
-                if (showUser) "Установленные (${userAppsCache.size})  ▾" else "Установленные (${userAppsCache.size})  ▸",
-                "", 0, isHeader = true
+        // Пустую половину не показываем: после скана только «Системные»
+        // заголовок «Установленные (0)» выглядел бы как ошибка
+        if (userAppsCache.isNotEmpty()) {
+            apps.add(
+                AppInfo(
+                    if (showUser) "Установленные (${userAppsCache.size})  ▾" else "Установленные (${userAppsCache.size})  ▸",
+                    "", 0, isHeader = true
+                )
             )
-        )
-        if (showUser) apps.addAll(userAppsCache)
+            if (showUser) apps.addAll(userAppsCache)
+        }
 
-        apps.add(
-            AppInfo(
-                if (showSystem) "Системные (${systemAppsCache.size})  ▾" else "Системные (${systemAppsCache.size})  ▸",
-                "", 0, isHeader = true
+        if (systemAppsCache.isNotEmpty()) {
+            apps.add(
+                AppInfo(
+                    if (showSystem) "Системные (${systemAppsCache.size})  ▾" else "Системные (${systemAppsCache.size})  ▸",
+                    "", 0, isHeader = true
+                )
             )
-        )
-        if (showSystem) apps.addAll(systemAppsCache)
+            if (showSystem) apps.addAll(systemAppsCache)
+        }
 
         adapter.notifyDataSetChanged()
         onSelectionChanged()
