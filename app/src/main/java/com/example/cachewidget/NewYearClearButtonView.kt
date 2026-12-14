@@ -116,7 +116,7 @@ class NewYearClearButtonView @JvmOverloads constructor(
                     baseX = (Math.random() * w).toFloat(),
                     y = (Math.random() * h).toFloat(),
                     r = (0.9f + Math.random().toFloat() * 1.8f) * dp,
-                    vy = (28f + Math.random().toFloat() * 42f) * dp,
+                    vy = (80f + Math.random().toFloat() * 100f) * dp,
                     amp = (2f + Math.random().toFloat() * 5f) * dp,
                     period = 900f + Math.random().toFloat() * 900f,
                     phase = Math.random().toFloat() * 2f * Math.PI.toFloat()
