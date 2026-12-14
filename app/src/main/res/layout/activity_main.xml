@@ -241,7 +241,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Две кнопки скана: слева — установленные, справа — системные -->
+    <!-- Две кнопки скана: каждая тянет только свой раздел -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -254,7 +254,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginEnd="6dp"
-            android:text="Сканировать"
+            android:text="Сканировать (установленные)"
+            android:textSize="12sp"
             android:textStyle="bold"
             app:cornerRadius="8dp"
             style="@style/Widget.Material3.Button" />
@@ -265,7 +266,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="6dp"
-            android:text="Системные"
+            android:text="Сканировать (системные)"
+            android:textSize="12sp"
             android:textStyle="bold"
             app:cornerRadius="8dp"
             style="@style/Widget.Material3.Button" />
