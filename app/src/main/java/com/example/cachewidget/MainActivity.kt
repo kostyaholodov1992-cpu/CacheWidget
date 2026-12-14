@@ -60,6 +60,23 @@ class MainActivity : AppCompatActivity() {
 
     enum class ScanKind { USER, SYSTEM, ALL }
 
+    /**
+     * Волна на кнопке: аниматор + полоска света + обёртка.
+     * У каждой кнопки скана свой экземпляр — во время её скана
+     * бежит её волна, остальные молчат
+     */
+    private class ShimmerHandle {
+        var animator: ValueAnimator? = null
+        var bar: View? = null
+
+        fun start() { animator?.start() }
+
+        fun stop() {
+            animator?.cancel()
+            bar?.alpha = 0f
+        }
+    }
+
     companion object {
         // Минимальный размер кэша, чтобы приложение попало в список (1 МБ)
         private const val MIN_CACHE_BYTES: Long = 1024L * 1024L
@@ -175,10 +192,9 @@ class MainActivity : AppCompatActivity() {
     // Аниматоры шиммера, чтобы отменить их при закрытии экрана
     private val shimmerAnimators = mutableListOf<ValueAnimator>()
 
-    // Волна на кнопке «Сканировать»: включается на время скана и гаснет после
-    private var scanShimmerAnimator: ValueAnimator? = null
-    private var scanShimmerBar: View? = null
-    private var scanShimmerHolder: FrameLayout? = null
+    // Своя волна для каждой кнопки скана: бежит по той, чей скан запущен
+    private lateinit var shimmerUser: ShimmerHandle
+    private lateinit var shimmerSystem: ShimmerHandle
 
     // Анимация точек в статусе «Сканирую...»
     private var scanDotsRunnable: Runnable? = null
@@ -267,13 +283,16 @@ class MainActivity : AppCompatActivity() {
             adapter.toggleAll()
         }
 
-        // Волна на «Сканировать» пока спит — проснётся только на время скана.
+        // У каждой кнопки скана — своя волна, спящая до своего часа.
         // «Очистить» живёт с волной постоянно
-        addShimmer(findViewById(R.id.btn_scan), autoStart = false)
+        shimmerUser = addShimmer(findViewById(R.id.btn_scan), autoStart = false)
+        shimmerSystem = addShimmer(findViewById(R.id.btn_scan_system), autoStart = false)
         addShimmer(findViewById(R.id.btn_clear))
 
-        // «Сканировать» — только установленные (включая обновлённые системные),
-        // «Системные» — только заводские без апдейтов из Play
+        // «Сканировать (установленные)» — пользовательские плюс обновлённые
+        // системные (Chrome и другие, пришедшие апдейтом из Play).
+        // «Сканировать (системные)» — только заводские без апдейтов.
+        // Каждый скан выгружает только свой раздел
         findViewById<Button>(R.id.btn_scan).setOnClickListener { scanApps(ScanKind.USER) }
         findViewById<Button>(R.id.btn_scan_system).setOnClickListener { scanApps(ScanKind.SYSTEM) }
 
@@ -1061,250 +1080,10 @@ class MainActivity : AppCompatActivity() {
         scanDotsRunnable = null
     }
 
-    // Гасим волну на кнопке «Сканировать»: скан закончился
+    // Гасим волны на обеих кнопках: скан закончился
     private fun stopScanShimmer() {
-        scanShimmerAnimator?.cancel()
-        scanShimmerBar?.alpha = 0f
-    }
-
-    // --- Скан ---
-
-    /**
-     * Скан приложений. Тяжёлая часть — перебор приложений и замеры кэша —
-     * выполняется в фоновом потоке, поэтому интерфейс не замирает.
-     * Когда данные готовы, они применяются в UI-потоке,
-     * после чего вызывается колбэк onDone (если передан).
-     *
-     * kind — что сканировать:
-     *   USER   — только установленные пользователем (плюс обновлённые системные:
-     *            Chrome и другие, пришедшие апдейтом из Play, считаем установленными);
-     *   SYSTEM — только заводские системные без апдейтов;
-     *   ALL    — все подряд (автоочистка с плитки и перескан после очистки).
-     */
-    private fun scanApps(kind: ScanKind = ScanKind.ALL, onDone: (() -> Unit)? = null) {
-        if (!hasUsageAccess()) {
-            Logger.log(this, Logger.Level.WARN, "Скан отменён: нет доступа к данным об использовании")
-            setStatus("Включите «Доступ к данным об использовании»")
-            Toast.makeText(this, "Разрешите приложению доступ к данным об использовании", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-            return
-        }
-
-        if (scanning) return
-        scanning = true
-
-        // Волна на кнопке «Сканировать» — видна, пока идёт скан
-        scanShimmerAnimator?.start()
-
-        // Диск оживает только на время скана
-        iconDisk.startStepping()
-
-        // Живой статус: точки загораются в фиксированных позициях, пока идёт скан
-        startScanDots()
-        Logger.log(this, Logger.Level.INFO, "=== Скан ===")
-
-        val kindLabel = when (kind) {
-            ScanKind.USER -> "установленные"
-            ScanKind.SYSTEM -> "системные"
-            ScanKind.ALL -> "все"
-        }
-        Logger.log(this, Logger.Level.INFO, "Скан начат ($kindLabel, фоновый поток)")
-
-        // Эти пакеты всегда считаем «установленными», даже если они системные:
-        // кэш браузера и фото — самый частый и самый интересный для пользователя
-        val forceUserPackages = setOf(
-            "com.android.chrome",              // Chrome
-            "com.google.android.apps.photos",  // Google Фото
-            "com.google.android.youtube"       // YouTube
-        )
-
-        // Вся тяжёлая работа — в фоновом потоке: перебор приложений и замеры кэша
-        Thread {
-            val freshUser = mutableListOf<AppInfo>()
-            val freshSystem = mutableListOf<AppInfo>()
-
-            try {
-                val pm = packageManager
-
-                // Фильтр по типу скана: при узком скане вторая половина списка
-                // не попадает в цикл — замеры кэша по ней не тратятся
-                val installed = pm.getInstalledApplications(0).filter { info ->
-                    when (kind) {
-                        ScanKind.ALL -> true
-                        ScanKind.USER -> {
-                            val sys = info.flags and ApplicationInfo.FLAG_SYSTEM != 0
-                            val upd = info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
-                            !sys || upd || forceUserPackages.contains(info.packageName)
-                        }
-                        ScanKind.SYSTEM -> {
-                            val sys = info.flags and ApplicationInfo.FLAG_SYSTEM != 0
-                            val upd = info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
-                            sys && !upd && !forceUserPackages.contains(info.packageName)
-                        }
-                    }
-                }
-
-                for (info in installed) {
-                    val name = try { pm.getApplicationLabel(info).toString() } catch (_: Exception) { info.packageName }
-                    val icon = try { pm.getApplicationIcon(info) } catch (_: Exception) { null }
-
-                    val cache = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        try {
-                            val ssm = getSystemService(StorageStatsManager::class.java)
-                            val stats = ssm.queryStatsForUid(info.storageUuid, info.uid)
-                            stats.cacheBytes
-                        } catch (_: Exception) { 0L }
-                    } else 0L
-
-                    // Фильтр: пропускаем приложения, у которых кэш меньше 1 МБ
-                    if (cache < MIN_CACHE_BYTES) {
-                        continue
-                    }
-
-                    // Запоминаем uid и хранилище — по ним будем делать повторный замер после очистки
-                    val item = AppInfo(
-                        name, info.packageName, cache,
-                        icon = icon,
-                        uid = info.uid,
-                        storageUuid = info.storageUuid
-                    )
-
-                    if (forceUserPackages.contains(info.packageName)) {
-                        freshUser.add(item)
-                        continue
-                    }
-
-                    if (info.flags and ApplicationInfo.FLAG_SYSTEM == 0) {
-                        freshUser.add(item)
-                    } else {
-                        freshSystem.add(item)
-                    }
-                }
-
-                freshUser.sortByDescending { it.cacheBytes }
-                freshSystem.sortByDescending { it.cacheBytes }
-            } catch (e: Exception) {
-                Logger.log(this, Logger.Level.ERROR, "Скан упал: ${e.message}")
-            }
-
-            // Результаты применяем в UI-потоке: интерфейс обновится мгновенно,
-            // как только данные готовы — без заморозки
-            runOnUiThread {
-                scanning = false
-                if (isDestroyed) return@runOnUiThread
-
-                // Точки остановлены — дальше пишет финальный статус
-                stopScanDots()
-
-                // Скан завершён — волна гаснет и диск перестаёт крутиться
-                stopScanShimmer()
-                iconDisk.stopStepping()
-
-                // При узком скане обновляем только свою кучу:
-                // вторая остаётся с прошлых измерений и не затирается нулями
-                if (kind != ScanKind.SYSTEM) {
-                    userAppsCache.clear()
-                    userAppsCache.addAll(freshUser)
-                }
-                if (kind != ScanKind.USER) {
-                    systemAppsCache.clear()
-                    systemAppsCache.addAll(freshSystem)
-                }
-
-                clearList = userAppsCache + systemAppsCache
-
-                refreshDisplay()
-                runListAnimation()
-                updateStorageStats()
-                updateCacheStats()
-
-                // Дневной снимок для недельного графика в «Статистике»
-                StatsStore.recordSnapshot(this, clearList.filter { it.cacheBytes > 0 })
-
-                val withCache = clearList.size
-                val totalCacheBytes = clearList.sumOf { it.cacheBytes }
-
-                val sub = when (kind) {
-                    ScanKind.USER -> "(установленных ${userAppsCache.size})"
-                    ScanKind.SYSTEM -> "(системных ${systemAppsCache.size})"
-                    ScanKind.ALL -> "(установленных ${userAppsCache.size}, системных ${systemAppsCache.size})"
-                }
-                setStatus("Приложений с кэшем: $withCache", sub)
-
-                // Сводка после скана живёт несколько секунд и растворяется
-                startStatusTimeout(SCAN_STATUS_TIMEOUT_MS)
-
-                Logger.log(
-                    this,
-                    Logger.Level.INFO,
-                    "Скан завершён ($kindLabel): найдено $withCache, суммарный кэш ${formatGb(totalCacheBytes)}"
-                )
-
-                // Колбэк для тех, кто ждал окончания скана (например, автоочистка с плитки)
-                onDone?.invoke()
-            }
-        }.start()
-    }
-
-    // Каскадное появление списка после каждого скана
-    private fun runListAnimation() {
-        try {
-            recycler.layoutAnimation =
-                AnimationUtils.loadLayoutAnimation(this, R.anim.list_appear)
-            recycler.scheduleLayoutAnimation()
-        } catch (_: Exception) {
-            // Анимация не критична: если что-то не так, список просто появится без неё
-        }
-    }
-
-    private fun refreshDisplay() {
-        apps.clear()
-
-        // Пустую половину не показываем: после скана только «Системные»
-        // заголовок «Установленные (0)» выглядел бы как ошибка
-        if (userAppsCache.isNotEmpty()) {
-            apps.add(
-                AppInfo(
-                    if (showUser) "Установленные (${userAppsCache.size})  ▾" else "Установленные (${userAppsCache.size})  ▸",
-                    "", 0, isHeader = true
-                )
-            )
-            if (showUser) apps.addAll(userAppsCache)
-        }
-
-        if (systemAppsCache.isNotEmpty()) {
-            apps.add(
-                AppInfo(
-                    if (showSystem) "Системные (${systemAppsCache.size})  ▾" else "Системные (${systemAppsCache.size})  ▸",
-                    "", 0, isHeader = true
-                )
-            )
-            if (showSystem) apps.addAll(systemAppsCache)
-        }
-
-        adapter.notifyDataSetChanged()
-        onSelectionChanged()
-    }
-
-    private fun onSelectionChanged() {
-        // Снимаем слушателя, чтобы программная смена состояния не вызвала toggleAll по кругу
-        checkBoxSelectAll.setOnCheckedChangeListener(null)
-        checkBoxSelectAll.isChecked = adapter.allSelected
-
-        val count = adapter.selectedCount
-        val selectedBytes = adapter.getSelectedApps().sumOf { it.cacheBytes }
-
-        // Пока ничего не выбрано — только счётчик без нулей.
-        // Выбрали хоть одно приложение — появилась и сумма
-        selectedCount.text = if (count > 0) {
-            "$count из ${apps.count { !it.isHeader }} · ${formatGb(selectedBytes)}"
-        } else {
-            "$count из ${apps.count { !it.isHeader }}"
-        }
-
-        checkBoxSelectAll.setOnCheckedChangeListener { _, _ ->
-            adapter.toggleAll()
-        }
+        shimmerUser.stop()
+        shimmerSystem.stop()
     }
 
     // --- Шиммер на кнопках ---
@@ -1313,10 +1092,11 @@ class MainActivity : AppCompatActivity() {
      * Оборачивает кнопку в контейнер и пускает по ней полоску света.
      * Полоска не перехватывает касания — клики проходят к кнопке.
      * Если autoStart = false, волна создаётся, но ждёт вызова start()
-     * вручную — так живёт кнопка «Сканировать» во время скана.
+     * вручную — так живут кнопки скана во время своего скана.
+     * Возвращает обработчик волны, чтобы запускать её по кнопке выборочно.
      */
-    private fun addShimmer(button: View, autoStart: Boolean = true) {
-        val parent = button.parent as? ViewGroup ?: return
+    private fun addShimmer(button: View, autoStart: Boolean = true): ShimmerHandle {
+        val parent = button.parent as? ViewGroup ?: return ShimmerHandle()
         val oldParams = button.layoutParams
         val index = parent.indexOfChild(button)
 
@@ -1375,15 +1155,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
         shimmerAnimators.add(animator)
+
+        val handle = ShimmerHandle()
         if (autoStart) {
             animator.start()
         } else {
             // Волна ждёт своего часа: запомним всё нужное и погасим полоску
-            scanShimmerAnimator = animator
-            scanShimmerBar = bar
-            scanShimmerHolder = holder
+            handle.animator = animator
+            handle.bar = bar
             bar.alpha = 0f
         }
+        return handle
     }
 
     // --- Очистка ---
