@@ -300,7 +300,8 @@ class MainActivity : AppCompatActivity() {
             showMenu(view)
         }
 
-        findViewById<Button>(R.id.btn_clear).setOnClickListener { startClearing() }
+        findViewById<View>(R.id.btn_clear).setOnClickListener { startClearing() }
+
 
         ContextCompat.registerReceiver(
             this, nextReceiver,
