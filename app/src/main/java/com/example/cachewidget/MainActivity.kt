@@ -1168,6 +1168,251 @@ class MainActivity : AppCompatActivity() {
         return handle
     }
 
+    // --- Скан ---
+
+    /**
+     * Скан приложений. Тяжёлая часть — перебор приложений и замеры кэша —
+     * выполняется в фоновом потоке, поэтому интерфейс не замирает.
+     * Когда данные готовы, они применяются в UI-потоке,
+     * после чего вызывается колбэк onDone (если передан).
+     *
+     * kind — что сканировать:
+     *   USER   — только установленные пользователем (плюс обновлённые системные:
+     *            Chrome и другие, пришедшие апдейтом из Play, считаем установленными);
+     *   SYSTEM — только заводские системные без апдейтов;
+     *   ALL    — все подряд (автоочистка с плитки и перескан после очистки).
+     */
+    private fun scanApps(kind: ScanKind = ScanKind.ALL, onDone: (() -> Unit)? = null) {
+        if (!hasUsageAccess()) {
+            Logger.log(this, Logger.Level.WARN, "Скан отменён: нет доступа к данным об использовании")
+            setStatus("Включите «Доступ к данным об использовании»")
+            Toast.makeText(this, "Разрешите приложению доступ к данным об использовании", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            return
+        }
+
+        if (scanning) return
+        scanning = true
+
+        // Волна бежит только по кнопке, чей скан запущен
+        when (kind) {
+            ScanKind.USER -> shimmerUser.start()
+            ScanKind.SYSTEM -> shimmerSystem.start()
+            ScanKind.ALL -> {
+                shimmerUser.start()
+                shimmerSystem.start()
+            }
+        }
+
+        // Диск оживает только на время скана
+        iconDisk.startStepping()
+
+        // Живой статус: точки загораются в фиксированных позициях, пока идёт скан
+        startScanDots()
+        Logger.log(this, Logger.Level.INFO, "=== Скан ===")
+
+        val kindLabel = when (kind) {
+            ScanKind.USER -> "установленные"
+            ScanKind.SYSTEM -> "системные"
+            ScanKind.ALL -> "все"
+        }
+        Logger.log(this, Logger.Level.INFO, "Скан начат ($kindLabel, фоновый поток)")
+
+        // Эти пакеты всегда считаем «установленными», даже если они системные:
+        // кэш браузера и фото — самый частый и самый интересный для пользователя
+        val forceUserPackages = setOf(
+            "com.android.chrome",              // Chrome
+            "com.google.android.apps.photos",  // Google Фото
+            "com.google.android.youtube"       // YouTube
+        )
+
+        // Вся тяжёлая работа — в фоновом потоке: перебор приложений и замеры кэша
+        Thread {
+            val freshUser = mutableListOf<AppInfo>()
+            val freshSystem = mutableListOf<AppInfo>()
+
+            try {
+                val pm = packageManager
+
+                // Фильтр по типу скана: при узком скане вторая половина списка
+                // не попадает в цикл — замеры кэша по ней не тратятся
+                val installed = pm.getInstalledApplications(0).filter { info ->
+                    when (kind) {
+                        ScanKind.ALL -> true
+                        ScanKind.USER -> {
+                            val sys = info.flags and ApplicationInfo.FLAG_SYSTEM != 0
+                            val upd = info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
+                            !sys || upd || forceUserPackages.contains(info.packageName)
+                        }
+                        ScanKind.SYSTEM -> {
+                            val sys = info.flags and ApplicationInfo.FLAG_SYSTEM != 0
+                            val upd = info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
+                            sys && !upd && !forceUserPackages.contains(info.packageName)
+                        }
+                    }
+                }
+
+                for (info in installed) {
+                    val name = try { pm.getApplicationLabel(info).toString() } catch (_: Exception) { info.packageName }
+                    val icon = try { pm.getApplicationIcon(info) } catch (_: Exception) { null }
+
+                    val cache = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        try {
+                            val ssm = getSystemService(StorageStatsManager::class.java)
+                            val stats = ssm.queryStatsForUid(info.storageUuid, info.uid)
+                            stats.cacheBytes
+                        } catch (_: Exception) { 0L }
+                    } else 0L
+
+                    // Фильтр: пропускаем приложения, у которых кэш меньше 1 МБ
+                    if (cache < MIN_CACHE_BYTES) {
+                        continue
+                    }
+
+                    // Запоминаем uid и хранилище — по ним будем делать повторный замер после очистки
+                    val item = AppInfo(
+                        name, info.packageName, cache,
+                        icon = icon,
+                        uid = info.uid,
+                        storageUuid = info.storageUuid
+                    )
+
+                    if (forceUserPackages.contains(info.packageName)) {
+                        freshUser.add(item)
+                        continue
+                    }
+
+                    if (info.flags and ApplicationInfo.FLAG_SYSTEM == 0) {
+                        freshUser.add(item)
+                    } else {
+                        freshSystem.add(item)
+                    }
+                }
+
+                freshUser.sortByDescending { it.cacheBytes }
+                freshSystem.sortByDescending { it.cacheBytes }
+            } catch (e: Exception) {
+                Logger.log(this, Logger.Level.ERROR, "Скан упал: ${e.message}")
+            }
+
+            // Результаты применяем в UI-потоке: интерфейс обновится мгновенно,
+            // как только данные готовы — без заморозки
+            runOnUiThread {
+                scanning = false
+                if (isDestroyed) return@runOnUiThread
+
+                // Точки остановлены — дальше пишет финальный статус
+                stopScanDots()
+
+                // Скан завершён — волны гаснут, диск перестаёт крутиться
+                stopScanShimmer()
+                iconDisk.stopStepping()
+
+                // Каждая куча обновляется только своим сканом:
+                // чужая обнуляется, чтобы список всегда соответствовал
+                // последней нажатой кнопке
+                userAppsCache.clear()
+                if (kind != ScanKind.SYSTEM) userAppsCache.addAll(freshUser)
+
+                systemAppsCache.clear()
+                if (kind != ScanKind.USER) systemAppsCache.addAll(freshSystem)
+
+                clearList = userAppsCache + systemAppsCache
+
+                refreshDisplay()
+                runListAnimation()
+                updateStorageStats()
+                updateCacheStats()
+
+                // Дневной снимок для недельного графика в «Статистике»
+                StatsStore.recordSnapshot(this, clearList.filter { it.cacheBytes > 0 })
+
+                val withCache = clearList.size
+                val totalCacheBytes = clearList.sumOf { it.cacheBytes }
+
+                val sub = when (kind) {
+                    ScanKind.USER -> "(установленных ${userAppsCache.size})"
+                    ScanKind.SYSTEM -> "(системных ${systemAppsCache.size})"
+                    ScanKind.ALL -> "(установленных ${userAppsCache.size}, системных ${systemAppsCache.size})"
+                }
+                setStatus("Приложений с кэшем: $withCache", sub)
+
+                // Сводка после скана живёт несколько секунд и растворяется
+                startStatusTimeout(SCAN_STATUS_TIMEOUT_MS)
+
+                Logger.log(
+                    this,
+                    Logger.Level.INFO,
+                    "Скан завершён ($kindLabel): найдено $withCache, суммарный кэш ${formatGb(totalCacheBytes)}"
+                )
+
+                // Колбэк для тех, кто ждал окончания скана (например, автоочистка с плитки)
+                onDone?.invoke()
+            }
+        }.start()
+    }
+
+    // Каскадное появление списка после каждого скана
+    private fun runListAnimation() {
+        try {
+            recycler.layoutAnimation =
+                AnimationUtils.loadLayoutAnimation(this, R.anim.list_appear)
+            recycler.scheduleLayoutAnimation()
+        } catch (_: Exception) {
+            // Анимация не критична: если что-то не так, список просто появится без неё
+        }
+    }
+
+    private fun refreshDisplay() {
+        apps.clear()
+
+        // Пустую половину не показываем: после узкого скана заголовок с нулём
+        // выглядел бы как ошибка
+        if (userAppsCache.isNotEmpty()) {
+            apps.add(
+                AppInfo(
+                    if (showUser) "Установленные (${userAppsCache.size})  ▾" else "Установленные (${userAppsCache.size})  ▸",
+                    "", 0, isHeader = true
+                )
+            )
+            if (showUser) apps.addAll(userAppsCache)
+        }
+
+        if (systemAppsCache.isNotEmpty()) {
+            apps.add(
+                AppInfo(
+                    if (showSystem) "Системные (${systemAppsCache.size})  ▾" else "Системные (${systemAppsCache.size})  ▸",
+                    "", 0, isHeader = true
+                )
+            )
+            if (showSystem) apps.addAll(systemAppsCache)
+        }
+
+        adapter.notifyDataSetChanged()
+        onSelectionChanged()
+    }
+
+    private fun onSelectionChanged() {
+        // Снимаем слушателя, чтобы программная смена состояния не вызвала toggleAll по кругу
+        checkBoxSelectAll.setOnCheckedChangeListener(null)
+        checkBoxSelectAll.isChecked = adapter.allSelected
+
+        val count = adapter.selectedCount
+        val selectedBytes = adapter.getSelectedApps().sumOf { it.cacheBytes }
+
+        // Пока ничего не выбрано — только счётчик без нулей.
+        // Выбрали хоть одно приложение — появилась и сумма
+        selectedCount.text = if (count > 0) {
+            "$count из ${apps.count { !it.isHeader }} · ${formatGb(selectedBytes)}"
+        } else {
+            "$count из ${apps.count { !it.isHeader }}"
+        }
+
+        checkBoxSelectAll.setOnCheckedChangeListener { _, _ ->
+            adapter.toggleAll()
+        }
+    }
+
     // --- Очистка ---
 
     private fun startClearing() {
