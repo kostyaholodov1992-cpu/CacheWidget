@@ -139,9 +139,9 @@ class NewYearClearButtonView @JvmOverloads constructor(
                 Flake(
                     baseX = (Math.random() * w).toFloat(),
                     y = (Math.random() * h).toFloat(),
-                    r = (0.9f + Math.random() * 1.8f) * dp,
+                    r = (0.9f + Math.random().toFloat() * 1.8f) * dp,
                     speed = 0.05f + Math.random().toFloat() * 0.07f,
-                    amp = (2f + Math.random() * 5f) * dp,
+                    amp = (2f + Math.random().toFloat() * 5f) * dp,
                     period = 900f + Math.random().toFloat() * 900f,
                     phase = (Math.random() * Math.PI * 2).toFloat()
                 )
