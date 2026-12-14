@@ -17,10 +17,10 @@ import android.view.animation.LinearInterpolator
 import kotlin.math.sin
 
 /**
- * Новогодняя кнопка «Очистить»: ночное небо, силуэт гор со снежными шапками,
- * непрерывно падающий снег и белая силуэтная упряжка — три оленя, сани с Сантой
- * и мешок позади саней. Горы занимают только верхнюю часть — текст читается.
- * Упряжка делает один проезд за экран, затем начинается следующий.
+ * Новогодняя кнопка «Очистить»: ночное небо, горы со снежными шапками,
+ * падающий снег и белая силуэтная упряжка по мотивам классического силуэта —
+ * три оленя в прыжке с ветвистыми рогами, сани с Саной и вожжи дугами.
+ * Упряжка делает один проезд, затем начинается следующий.
  */
 class NewYearClearButtonView @JvmOverloads constructor(
     context: Context,
@@ -29,7 +29,6 @@ class NewYearClearButtonView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private companion object {
-        // Длительность одного проезда упряжки через кнопку
         const val RIDE_MS = 6500L
         const val LABEL = "Очистить"
     }
@@ -55,7 +54,6 @@ class NewYearClearButtonView @JvmOverloads constructor(
         color = Color.parseColor("#F4F8FF")
     }
 
-    // Снежное поле сделаем чуть прозрачнее, чтобы белый силуэт упряжки читался
     private val fieldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#40FFFFFF")
     }
@@ -64,7 +62,7 @@ class NewYearClearButtonView @JvmOverloads constructor(
         color = Color.parseColor("#F2FFFFFF")
     }
 
-    // Единый белый силуэт для оленей, саней, Санты и мешка
+    // Единый белый силуэт для оленей, саней и Санты
     private val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xF2FFFFFF.toInt()
     }
@@ -77,9 +75,9 @@ class NewYearClearButtonView @JvmOverloads constructor(
     }
 
     private val reinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x88FFFFFF.toInt()
+        color = 0xB3FFFFFF.toInt()
         style = Paint.Style.STROKE
-        strokeWidth = 1f * dp
+        strokeWidth = 1.1f * dp
         strokeCap = Paint.Cap.ROUND
     }
 
@@ -89,7 +87,7 @@ class NewYearClearButtonView @JvmOverloads constructor(
         var baseX: Float,
         var y: Float,
         val r: Float,
-        val vy: Float,      // вертикальная скорость, пикселей в секунду
+        val vy: Float,
         val amp: Float,
         val period: Float,
         val phase: Float
@@ -155,25 +153,17 @@ class NewYearClearButtonView @JvmOverloads constructor(
         val now = SystemClock.uptimeMillis()
         val dt = if (lastFrame == 0L) 0.016f else ((now - lastFrame) / 1000f).coerceIn(0.001f, 0.05f)
 
-        // Округлые углы — как у Material-кнопки
         clipPath.reset()
         clipPath.addRoundRect(RectF(0f, 0f, w, h), 12f * dp, 12f * dp, Path.Direction.CW)
         canvas.save()
         canvas.clipPath(clipPath)
 
-        // Небо
         canvas.drawRect(0f, 0f, w, h, skyPaint)
-
-        // Горы с шапками — фиксированные
         drawMountains(canvas, w, h)
-
-        // Снежное поле внизу
         canvas.drawRect(0f, h * 0.76f, w, h, fieldPaint)
 
-        // Упряжка: один проезд, затем следующий
         drawSleighGroup(canvas, w, h, now)
 
-        // Снег поверх всего, текст — поверх снега
         drawSnow(canvas, w, h, dt, now)
         canvas.drawText(LABEL, w / 2f, h * 0.56f + textPaint.textSize * 0.35f, textPaint)
 
@@ -195,7 +185,6 @@ class NewYearClearButtonView @JvmOverloads constructor(
         path.close()
         canvas.drawPath(path, mountainPaint)
 
-        // Шапки на вершинах (локальные максимумы хребта)
         val peaks = listOf(1, 3, 5, 7)
         for (p in peaks) {
             val vx = xs[p] * w
@@ -219,136 +208,180 @@ class NewYearClearButtonView @JvmOverloads constructor(
         }
     }
 
-    // Упряжка: мешок позади → сани с Сантой → три оленя впереди.
-    // Движение слева направо, лёгкое покачивание на ходу
+    // Упряжка: сани с Сантой позади, впереди три оленя в прыжке,
+    // вожжи тянутся дугами от руки Санты к мордам оленей
     private fun drawSleighGroup(canvas: Canvas, w: Float, h: Float, now: Long) {
         val ride = ((now - startedAt) % RIDE_MS) / RIDE_MS.toFloat()
-        val groupW = 195f * dp
-        val headX = -105f * dp + ride * (w + groupW)
-        val bob = (sin(now / 170.0) * 1.3f * dp).toFloat()
-        val gy = h * 0.88f + bob
+        val groupW = 177f * dp
+        val headX = -167f * dp + ride * (w + groupW)
+        val t = now / 1000f
 
-        val sleighX = headX - 64f * dp
-        val sackX = sleighX - 14f * dp
+        val d3 = headX - 21f * dp   // передний олень
+        val d2 = d3 - 42f * dp
+        val d1 = d2 - 42f * dp
+        val sleighX = d1 - 55f * dp
+        val gy = h * 0.86f + sin(t * 3f) * 1.2f * dp
 
-        drawSack(canvas, sackX, gy)
+        drawReins(canvas, sleighX, gy, d1, d2, d3, t)
         drawSleigh(canvas, sleighX, gy)
-        drawReins(canvas, sleighX, gy, headX)
-        drawDeer(canvas, headX - 48f * dp, gy, now, 1)
-        drawDeer(canvas, headX - 24f * dp, gy, now, 2)
-        drawDeer(canvas, headX, gy, now, 3)
+        drawDeer(canvas, d1, gy, t, 0f)
+        drawDeer(canvas, d2, gy, t, 2.1f)
+        drawDeer(canvas, d3, gy, t, 4.2f)
     }
 
-    // Вожжи: от передка саней к первой паре оленей
-    private fun drawReins(canvas: Canvas, sleighX: Float, gy: Float, headX: Float) {
-        val startX = sleighX + 10f * dp
-        val startY = gy - 18f * dp
-        val endX = headX - 40f * dp
-        val endY = gy - 21f * dp
-        val midX = (startX + endX) / 2f
-        val rein = Path()
-        rein.moveTo(startX, startY)
-        rein.quadTo(midX, gy - 16f * dp, endX, endY)
-        canvas.drawPath(rein, reinPaint)
-    }
-
-    // Олень-силуэт: вытянутое тело, длинные тонкие ноги, изогнутая шея,
-    // небольшая голова, ветвистые рога. Ноги перебирают, у каждого свой такт
-    private fun drawDeer(canvas: Canvas, cx: Float, gy: Float, now: Long, phase: Int) {
-        val t = (now + phase * 130L) / 1000.0
-
-        // Ноги: две пары, тонкие, с бегущим шагом
-        val legOffsets = floatArrayOf(-7f, -4.5f, 4.5f, 7f)
-        for (i in legOffsets.indices) {
-            val swing = (sin(t * 10 + i * 1.7) * 2.2f * dp).toFloat()
-            canvas.drawLine(
-                cx + legOffsets[i] * dp, gy - 13f * dp,
-                cx + legOffsets[i] * dp + swing, gy - 0.5f * dp,
-                whiteStroke
-            )
+    // Вожжи: от руки Санты к мордам оленей, двумя провисающими дугами
+    private fun drawReins(
+        canvas: Canvas,
+        sleighX: Float,
+        gy: Float,
+        d1: Float,
+        d2: Float,
+        d3: Float,
+        t: Float
+    ) {
+        val pts = listOf(
+            sleighX + 1.5f * dp to gy - 26f * dp,
+            d1 + 20.5f * dp to gy - 22f * dp,
+            d2 + 20.5f * dp to gy - 22f * dp,
+            d3 + 20.5f * dp to gy - 22f * dp
+        )
+        for (i in 0 until pts.size - 1) {
+            val (ax, ay) = pts[i]
+            val (bx, by) = pts[i + 1]
+            val mx = (ax + bx) / 2f
+            val my = maxOf(ay, by)
+            val sag1 = (6f + sin(t * 2f + i) * 0.6f) * dp
+            val sag2 = (10f + sin(t * 2f + i + 0.8f) * 0.6f) * dp
+            val c1 = Path()
+            c1.moveTo(ax, ay)
+            c1.quadTo(mx, my + sag1, bx, by)
+            canvas.drawPath(c1, reinPaint)
+            val c2 = Path()
+            c2.moveTo(ax, ay)
+            c2.quadTo(mx, my + sag2, bx, by)
+            canvas.drawPath(c2, reinPaint)
         }
+    }
+
+    // Олень-силуэт в прыжке: тело выгнуто, передние ноги вытянуты вперёд,
+    // задние назад, шея вперёд-вверх, ветвистые рога. У каждого свой такт
+    private fun drawDeer(canvas: Canvas, cx: Float, gy: Float, t: Float, phase: Float) {
+        val bob = sin(t * 3f + phase) * 1.2f * dp
+        val p = cx
+        val g = gy + bob
+
+        // Задние ноги — простёрты назад, как в галопе
+        val hl = Path()
+        hl.moveTo(p - 9f * dp, g - 11f * dp)
+        hl.cubicTo(p - 13f * dp, g - 9f * dp, p - 16f * dp, g - 7f * dp, p - 19f * dp, g - 2.5f * dp)
+        canvas.drawPath(hl, whiteStroke)
+        val hl2 = Path()
+        hl2.moveTo(p - 7f * dp, g - 10.5f * dp)
+        hl2.cubicTo(p - 11f * dp, g - 8.5f * dp, p - 13f * dp, g - 7f * dp, p - 15.5f * dp, g - 3.5f * dp)
+        canvas.drawPath(hl2, whiteStroke)
+
+        // Передние ноги — вытянуты вперёд-вниз, лёгкое движение в такт
+        val swing = sin(t * 9f + phase) * 1.6f * dp
+        val fl = Path()
+        fl.moveTo(p + 7f * dp, g - 12f * dp)
+        fl.cubicTo(p + 11f * dp, g - 9f * dp, p + 13f * dp, g - 6f * dp, p + 14.5f * dp + swing, g - 1.5f * dp)
+        canvas.drawPath(fl, whiteStroke)
+        val fl2 = Path()
+        fl2.moveTo(p + 5f * dp, g - 11f * dp)
+        fl2.cubicTo(p + 8.5f * dp, g - 9f * dp, p + 10f * dp, g - 6.5f * dp, p + 10.5f * dp + swing * 0.7f, g - 3.5f * dp)
+        canvas.drawPath(fl2, whiteStroke)
 
         // Хвост
-        canvas.drawCircle(cx - 10.5f * dp, gy - 14.5f * dp, 1.1f * dp, whitePaint)
+        canvas.drawLine(p - 12.5f * dp, g - 15f * dp, p - 15f * dp, g - 12f * dp, whiteStroke)
 
-        // Тело: вытянутый овал
-        canvas.drawOval(RectF(cx - 10.5f * dp, gy - 16.5f * dp, cx + 10.5f * dp, gy - 7f * dp), whitePaint)
-
-        // Шея: изгиб вверх-вперёд
-        val neck = Path()
-        neck.moveTo(cx + 6.5f * dp, gy - 14f * dp)
-        neck.quadTo(cx + 9.5f * dp, gy - 20f * dp, cx + 11.5f * dp, gy - 22f * dp)
-        canvas.drawPath(neck, whiteStroke)
-
-        // Голова и морда
-        canvas.drawOval(RectF(cx + 9.5f * dp, gy - 24f * dp, cx + 15f * dp, gy - 19.5f * dp), whitePaint)
-
-        // Рога: основная ветвь назад-вверх с отростками
-        val horn = Path()
-        horn.moveTo(cx + 11f * dp, gy - 23.5f * dp)
-        horn.quadTo(cx + 10.5f * dp, gy - 27f * dp, cx + 7.5f * dp, gy - 29f * dp)
-        canvas.drawPath(horn, whiteStroke)
-        canvas.drawLine(cx + 10.6f * dp, gy - 26f * dp, cx + 8.8f * dp, gy - 26.8f * dp, whiteStroke)
-        canvas.drawLine(cx + 10.2f * dp, gy - 28f * dp, cx + 8.8f * dp, gy - 28.4f * dp, whiteStroke)
-        val horn2 = Path()
-        horn2.moveTo(cx + 12f * dp, gy - 23.5f * dp)
-        horn2.quadTo(cx + 12.5f * dp, gy - 27.5f * dp, cx + 14f * dp, gy - 29.5f * dp)
-        canvas.drawPath(horn2, whiteStroke)
-        canvas.drawLine(cx + 12.4f * dp, gy - 26.5f * dp, cx + 13.8f * dp, gy - 27f * dp, whiteStroke)
-    }
-
-    // Сани: изогнутый борт с завитком спереди, полоз с загнутым носом,
-    // опоры от корпуса к полозу
-    private fun drawSleigh(canvas: Canvas, sx: Float, gy: Float) {
-        // Полоз
-        val runner = Path()
-        runner.moveTo(sx - 18f * dp, gy - 2f * dp)
-        runner.lineTo(sx + 12f * dp, gy - 2f * dp)
-        runner.quadTo(sx + 16.5f * dp, gy - 2f * dp, sx + 16.5f * dp, gy - 8f * dp)
-        canvas.drawPath(runner, whiteStroke)
-
-        // Опоры корпуса на полоз
-        canvas.drawLine(sx - 12f * dp, gy - 8f * dp, sx - 12f * dp, gy - 2.5f * dp, whiteStroke)
-        canvas.drawLine(sx + 7f * dp, gy - 8f * dp, sx + 7f * dp, gy - 2.5f * dp, whiteStroke)
-
-        // Корпус: задняя спинка, дно, передний завиток
+        // Тело: выгнутая спина, подтянутый живот
         val body = Path()
-        body.moveTo(sx - 16f * dp, gy - 5f * dp)
-        body.lineTo(sx - 16f * dp, gy - 13f * dp)
-        body.quadTo(sx - 16f * dp, gy - 17f * dp, sx - 12f * dp, gy - 17f * dp)
-        body.lineTo(sx + 5f * dp, gy - 17f * dp)
-        body.lineTo(sx + 5f * dp, gy - 8f * dp)
+        body.moveTo(p + 13f * dp, g - 14f * dp)
+        body.cubicTo(p + 14.5f * dp, g - 18f * dp, p + 10f * dp, g - 20.5f * dp, p + 4f * dp, g - 21.5f * dp)
+        body.cubicTo(p - 2f * dp, g - 22.5f * dp, p - 9f * dp, g - 20.5f * dp, p - 12f * dp, g - 16.5f * dp)
+        body.cubicTo(p - 14f * dp, g - 14f * dp, p - 14f * dp, g - 11.5f * dp, p - 11.5f * dp, g - 10.5f * dp)
+        body.cubicTo(p - 5f * dp, g - 9f * dp, p + 5f * dp, g - 10f * dp, p + 9f * dp, g - 11f * dp)
+        body.cubicTo(p + 12f * dp, g - 12f * dp, p + 12.5f * dp, g - 13f * dp, p + 13f * dp, g - 14f * dp)
         body.close()
         canvas.drawPath(body, whitePaint)
 
-        // Передний завиток — классическая деталь саней
+        // Шея: вытянута вперёд-вверх
+        val neck = Path()
+        neck.moveTo(p + 8f * dp, g - 12f * dp)
+        neck.quadTo(p + 12f * dp, g - 14f * dp, p + 16f * dp, g - 21f * dp)
+        neck.lineTo(p + 19f * dp, g - 19.5f * dp)
+        neck.quadTo(p + 15f * dp, g - 13f * dp, p + 9f * dp, g - 10f * dp)
+        neck.close()
+        canvas.drawPath(neck, whitePaint)
+
+        // Голова и морда
+        canvas.drawOval(RectF(p + 13.5f * dp, g - 26f * dp, p + 20f * dp, g - 20.5f * dp), whitePaint)
+        canvas.drawOval(RectF(p + 18f * dp, g - 24.5f * dp, p + 21.5f * dp, g - 21.5f * dp), whitePaint)
+
+        // Ухо
+        canvas.drawLine(p + 14f * dp, g - 25f * dp, p + 11.5f * dp, g - 27f * dp, whiteStroke)
+
+        // Рога: две ветви назад-вверх с отростками
+        val h1 = Path()
+        h1.moveTo(p + 15f * dp, g - 25.5f * dp)
+        h1.quadTo(p + 12f * dp, g - 29f * dp, p + 8f * dp, g - 31f * dp)
+        h1.quadTo(p + 6f * dp, g - 32f * dp, p + 5.5f * dp, g - 34f * dp)
+        canvas.drawPath(h1, whiteStroke)
+        canvas.drawLine(p + 13f * dp, g - 27.5f * dp, p + 15f * dp, g - 30.5f * dp, whiteStroke)
+        canvas.drawLine(p + 10f * dp, g - 30f * dp, p + 12f * dp, g - 32.5f * dp, whiteStroke)
+        val h2 = Path()
+        h2.moveTo(p + 17f * dp, g - 25.5f * dp)
+        h2.quadTo(p + 18.5f * dp, g - 28.5f * dp, p + 16.5f * dp, g - 31.5f * dp)
+        canvas.drawPath(h2, whiteStroke)
+        canvas.drawLine(p + 18f * dp, g - 27.5f * dp, p + 20f * dp, g - 29f * dp, whiteStroke)
+    }
+
+    // Сани: глубокий корпус с высокой задней спинкой, передним завитком,
+    // полоз с загнутым носом и опорами
+    private fun drawSleigh(canvas: Canvas, sx: Float, gy: Float) {
+        // Полоз
+        val runner = Path()
+        runner.moveTo(sx - 17f * dp, gy - 2f * dp)
+        runner.lineTo(sx + 10f * dp, gy - 2f * dp)
+        runner.quadTo(sx + 14.5f * dp, gy - 2f * dp, sx + 15f * dp, gy - 8f * dp)
+        canvas.drawPath(runner, whiteStroke)
+
+        // Опоры корпуса на полоз
+        canvas.drawLine(sx - 11f * dp, gy - 7f * dp, sx - 11f * dp, gy - 2.5f * dp, whiteStroke)
+        canvas.drawLine(sx + 6f * dp, gy - 7f * dp, sx + 6f * dp, gy - 2.5f * dp, whiteStroke)
+
+        // Корпус: задняя спинка, наклонный борт, передний изгиб
+        val body = Path()
+        body.moveTo(sx - 15f * dp, gy - 4f * dp)
+        body.lineTo(sx - 15f * dp, gy - 17f * dp)
+        body.quadTo(sx - 14.5f * dp, gy - 20.5f * dp, sx - 11f * dp, gy - 20f * dp)
+        body.lineTo(sx + 4f * dp, gy - 16.5f * dp)
+        body.quadTo(sx + 9f * dp, gy - 16f * dp, sx + 10.5f * dp, gy - 12f * dp)
+        body.quadTo(sx + 11.5f * dp, gy - 7f * dp, sx + 8f * dp, gy - 7f * dp)
+        body.lineTo(sx + 8f * dp, gy - 4f * dp)
+        body.close()
+        canvas.drawPath(body, whitePaint)
+
+        // Передний завиток
         val curl = Path()
-        curl.moveTo(sx + 5f * dp, gy - 8f * dp)
-        curl.quadTo(sx + 9f * dp, gy - 8f * dp, sx + 9.5f * dp, gy - 13f * dp)
-        curl.quadTo(sx + 10f * dp, gy - 19f * dp, sx + 6f * dp, gy - 20f * dp)
+        curl.moveTo(sx + 10.5f * dp, gy - 12f * dp)
+        curl.quadTo(sx + 12.5f * dp, gy - 16f * dp, sx + 9.5f * dp, gy - 17.5f * dp)
         canvas.drawPath(curl, whiteStroke)
 
-        // Санта: силуэт сидящего — спина, голова, колпак с помпоном
-        canvas.drawCircle(sx - 3f * dp, gy - 21f * dp, 3.6f * dp, whitePaint)   // туловище
-        canvas.drawCircle(sx - 3.5f * dp, gy - 26f * dp, 2.3f * dp, whitePaint) // голова
+        // Санта: сидит в санях, рука с вожжами поднята вверх, колокольчик
+        canvas.drawCircle(sx - 6f * dp, gy - 19f * dp, 4.8f * dp, whitePaint)   // туловище
+        canvas.drawCircle(sx - 6.5f * dp, gy - 25f * dp, 2.9f * dp, whitePaint) // голова
         val hat = Path()
-        hat.moveTo(sx - 6f * dp, gy - 27.5f * dp)
-        hat.quadTo(sx - 4f * dp, gy - 31f * dp, sx + 0.5f * dp, gy - 29.5f * dp)
+        hat.moveTo(sx - 9.5f * dp, gy - 26.5f * dp)
+        hat.quadTo(sx - 7f * dp, gy - 30.5f * dp, sx - 3.5f * dp, gy - 29f * dp)
         canvas.drawPath(hat, whiteStroke)
-        canvas.drawCircle(sx + 1.2f * dp, gy - 29.3f * dp, 0.9f * dp, whitePaint) // помпон
+        canvas.drawCircle(sx - 3f * dp, gy - 28.7f * dp, 1f * dp, whitePaint)   // помпон
+        // Поднятая рука и колокольчик на ней
+        canvas.drawLine(sx - 3.5f * dp, gy - 21.5f * dp, sx + 2f * dp, gy - 28f * dp, whiteStroke)
+        canvas.drawCircle(sx + 2.2f * dp, gy - 29.5f * dp, 0.9f * dp, whitePaint)
     }
 
-    // Мешок позади саней: округлый тюк с перетянутой горловиной
-    private fun drawSack(canvas: Canvas, cx: Float, gy: Float) {
-        canvas.drawOval(RectF(cx - 6.5f * dp, gy - 13f * dp, cx + 6.5f * dp, gy - 0.5f * dp), whitePaint)
-        val neck = Path()
-        neck.moveTo(cx - 2f * dp, gy - 12.5f * dp)
-        neck.quadTo(cx, gy - 15.5f * dp, cx + 2f * dp, gy - 12.5f * dp)
-        canvas.drawPath(neck, whitePaint)
-    }
-
-    // Снег: снежинки падают сверху вниз с постоянной скоростью,
-    // слегка покачиваясь; достигнув низа — спавнятся сверху заново
+    // Снег: падает сверху вниз, слегка покачиваясь; у низа — наверх заново
     private fun drawSnow(canvas: Canvas, w: Float, h: Float, dt: Float, now: Long) {
         for (f in flakes) {
             f.y += f.vy * dt
