@@ -28,4 +28,9 @@
     <color name="tone_warm">#FFB300</color>
     <color name="tone_hot">#FF5252</color>
     <color name="icon_bg">#1E3A8A</color>
+
+    <!-- Шкала кольца кэша: сектор 0–50%, 50–75%, 75–100% -->
+    <color name="tone_scale_first">#FFFFFF</color>
+    <color name="tone_scale_green">#4CAF50</color>
+    <color name="tone_scale_red">#E53935</color>
 </resources>
