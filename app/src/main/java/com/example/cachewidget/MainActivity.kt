@@ -312,11 +312,22 @@ class MainActivity : AppCompatActivity() {
         // Пошаговый проводник по разрешениям
         if (missingPermissions().isNotEmpty()) startPermissionGuide()
 
+        // Точка на иконке живёт в уведомлении — на Android 13+ нужно явное согласие
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 100)
+        }
+
         updateStorageStats()
         updateCacheStats()
 
         // Если запуск с плитки — сразу начинаем очистку
         handleAutoStart(intent)
+
+        // Раз в 6 часов перепроверяем кэш и держим точку на иконке актуальной
+        PeriodicBadgeWorker.schedule(this)
     }
 
     // Приём команды, когда MainActivity уже открыта (работает благодаря singleTop)
@@ -1331,6 +1342,9 @@ class MainActivity : AppCompatActivity() {
                 val withCache = clearList.size
                 val totalCacheBytes = clearList.sumOf { it.cacheBytes }
 
+                // Точка на иконке: кэш выше порога — показалась, ниже — снята
+                BadgeHelper.update(this, totalCacheBytes)
+
                 val sub = when (kind) {
                     ScanKind.USER -> "(установленных ${userAppsCache.size})"
                     ScanKind.SYSTEM -> "(системных ${systemAppsCache.size})"
@@ -1796,6 +1810,9 @@ class MainActivity : AppCompatActivity() {
             // сделанные по ходу очистки. Никакого ожидания пересчёта
             refreshDisplay()
             updateCacheStats()
+
+            // Кэш почищен — снимаем точку по актуальным замерам
+            BadgeHelper.update(this, clearList.sumOf { it.cacheBytes })
 
             // Очистка завершена — галочки больше не нужны: у обработанных
             // приложений кэш пуст. Сброс обновит и счётчик «X из Y»
