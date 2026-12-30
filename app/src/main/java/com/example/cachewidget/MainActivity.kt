@@ -99,6 +99,11 @@ class MainActivity : AppCompatActivity() {
         // Столько тапов по кольцу — и полетит конфетти
         private const val RING_TAPS_FOR_CONFETTI = 5
 
+        // Шкала кольца кэша: движение начинается с START,
+        // полный круг — на FULL. 50 МБ — старт дуги, 1 ГБ — конец
+        const val RING_START_BYTES: Long = 50L * 1024L * 1024L
+        const val RING_FULL_BYTES: Long = 1024L * 1024L * 1024L // 1 ГБ
+
         private const val PREFS_NAME = "settings"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_MANUAL = "manual_mode"
@@ -232,6 +237,10 @@ class MainActivity : AppCompatActivity() {
         // Спокойный тон, пока нет данных
         ringCache.setToneColor(ContextCompat.getColor(this, R.color.tone_calm))
         ringStorage.setToneColor(ContextCompat.getColor(this, R.color.tone_calm))
+
+        // Кольцо кэша красит дугу по секторам циферблата само,
+        // у хранилища остаётся прежний однотонный режим
+        ringCache.useSectors = true
 
         // Корзина и диск на кольцах: красим под тему
         iconTrash = findViewById(R.id.iv_cache_icon)
@@ -936,15 +945,26 @@ class MainActivity : AppCompatActivity() {
             val stat = StatFs(Environment.getExternalStorageDirectory().absolutePath)
             val total = stat.blockCountLong * stat.blockSizeLong
 
+            // Честный процент в подписи: доля кэша от всего хранилища
             val percent = if (total > 0) (cacheBytes * 100 / total).toInt() else 0
 
-            // Маленький кэш в процентах от всего диска даёт 0 — рисуем минимальный хвостик,
-            // чтобы кольцо не выглядело пустым. Подпись «0%» при этом остаётся честной
-            val visible = if (cacheBytes > 0 && percent == 0) 1 else percent
+            // Кольцо живёт по своей шкале: при живом кэше всегда видна точка —
+            // минимальный хвостик дуги. С 50 МБ до 1 ГБ она равномерно растёт
+            // до полного круга, дальше держится полной. Подпись «%» остаётся
+            // честной — показывает реальную долю от диска
+            val ringPercent = when {
+                cacheBytes <= 0L -> 0
+                cacheBytes < RING_START_BYTES -> 2
+                else -> {
+                    val span = RING_FULL_BYTES - RING_START_BYTES
+                    ((cacheBytes - RING_START_BYTES) * 100 / span).toInt()
+                        .coerceIn(2, 100)
+                }
+            }
 
             animateStats(
                 ringCache, tvCachePercent, tvCacheUsed, null,
-                fromPct = 0, toPct = visible,
+                fromPct = 0, toPct = ringPercent,
                 fromBytes = 0L, toBytes = cacheBytes,
                 totalBytes = total
             )
