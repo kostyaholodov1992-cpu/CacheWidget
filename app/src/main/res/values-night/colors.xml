@@ -12,4 +12,11 @@
     <color name="button_bg_base">#33FFFFFF</color>
     <color name="overlay_bg">#80000000</color>
     <color name="ic_launcher_background">#2196F3</color>
+
+    <!-- Шкала кольца кэша: сектор 0–50%, 50–75%, 75–100%.
+         На тёмном фоне белый сектор виден отлично,
+         зелёный и красный слегка приглушены, чтобы не слепили -->
+    <color name="tone_scale_first">#FFFFFF</color>
+    <color name="tone_scale_green">#66BB6A</color>
+    <color name="tone_scale_red">#EF5350</color>
 </resources>
