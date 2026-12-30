@@ -58,8 +58,8 @@ class PeriodicBadgeWorker(
         fun schedule(context: Context) {
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 "cache_badge_check",
-                ExistingPeriodicWorkPolicy.KEEP,
-                PeriodicWorkRequestBuilder<PeriodicBadgeWorker>(6, TimeUnit.HOURS).build()
+                ExistingPeriodicWorkPolicy.UPDATE,
+                PeriodicWorkRequestBuilder<PeriodicBadgeWorker>(30, TimeUnit.MINUTES).build()
             )
         }
     }
