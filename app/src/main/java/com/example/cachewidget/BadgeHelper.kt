@@ -1,9 +1,10 @@
 package com.example.cachewidget
 
+import android.app.NotificationChannel
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import androidx.core.app.NotificationChannelCompat
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
@@ -19,16 +20,18 @@ object BadgeHelper {
     private const val THRESHOLD_BYTES = 100L * 1024 * 1024 // 100 МБ
 
     private fun ensureChannel(context: Context) {
-        val channel = NotificationChannelCompat.Builder(
-            CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_MIN
-        )
-            .setName("Заполнен кэш")
-            .setDescription("Показывает точку на иконке, когда кэш превысил порог")
-            // Точка на иконке рисуется лаунчером, баннер и звук не нужны
-            .setBadgeEnabled(true)
-            .setLightsEnabled(false)
-            .setVibrationEnabled(false)
-            .build()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        // Точка на иконке рисуется лаунчером, баннер и звук не нужны
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Заполнен кэш",
+            NotificationManagerCompat.IMPORTANCE_MIN
+        ).apply {
+            description = "Показывает точку на иконке, когда кэш превысил порог"
+            setShowBadge(true)
+            enableLights(false)
+            enableVibration(false)
+        }
         NotificationManagerCompat.from(context).createNotificationChannel(channel)
     }
 
