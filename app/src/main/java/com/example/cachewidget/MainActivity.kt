@@ -56,6 +56,28 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import java.io.File
 import java.util.Locale
 
+/**
+ * Память последнего скана: живёт вне активити, поэтому переживает
+ * пересоздание экрана — смену темы, системный тёмный режим, поворот.
+ * AppInfo-объекты здесь те же самые, что и в списках активити:
+ * обновление кэша после очистки видно обоим сразу.
+ */
+object ScanMemory {
+    var userApps: MutableList<AppInfo>? = null
+    var systemApps: MutableList<AppInfo>? = null
+    var showUser = true
+    var showSystem = true
+    @Volatile var hasData = false
+
+    // Свежий скан готов, но экран его ещё не показал:
+    // активити пересоздалась посреди скана — новая заберёт результат
+    @Volatile var pendingShow = false
+
+    // Скан идёт в фоне — живёт вне активити, чтобы пересозданный экран
+    // не запустил второй скан параллельно первому
+    @Volatile var scanInProgress = false
+}
+
 class MainActivity : AppCompatActivity() {
 
     enum class ScanKind { USER, SYSTEM, ALL }
@@ -190,10 +212,6 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var recycler: RecyclerView
 
-    // Защита от повторного запуска скана, пока предыдущий ещё считает
-    @Volatile
-    private var scanning = false
-
     // Аниматоры шиммера, чтобы отменить их при закрытии экрана
     private val shimmerAnimators = mutableListOf<ValueAnimator>()
 
@@ -290,6 +308,20 @@ class MainActivity : AppCompatActivity() {
 
         checkBoxSelectAll.setOnCheckedChangeListener { _, _ ->
             adapter.toggleAll()
+        }
+
+        // После пересоздания активити (смена темы, тёмный режим) возвращаем
+        // последний скан — повторное сканирование не требуется
+        synchronized(ScanMemory) {
+            ScanMemory.userApps?.let { userAppsCache.addAll(it) }
+            ScanMemory.systemApps?.let { systemAppsCache.addAll(it) }
+            showUser = ScanMemory.showUser
+            showSystem = ScanMemory.showSystem
+        }
+        if (ScanMemory.hasData) {
+            clearList = userAppsCache + systemAppsCache
+            refreshDisplay()
+            updateCacheStats()
         }
 
         // У каждой кнопки скана — своя волна, спящая до своего часа.
@@ -411,7 +443,7 @@ class MainActivity : AppCompatActivity() {
             override fun run() {
                 statusTimeoutRunnable = null
                 // Подстраховка: не стираем, если уже пошёл новый скан или очистка
-                if (!scanning && !ClearCacheAccessibilityService.isRunning) {
+                if (!ScanMemory.scanInProgress && !ClearCacheAccessibilityService.isRunning) {
                     findViewById<TextView>(R.id.tv_status).text = ""
                     tvStatusSub.visibility = View.GONE
                 }
@@ -776,7 +808,29 @@ class MainActivity : AppCompatActivity() {
 
         // Подстраховка: диск крутится только во время скана.
         // Если вернулись в приложение, а скан не идёт — останавливаем
-        if (!scanning) iconDisk.stopStepping()
+        if (!ScanMemory.scanInProgress) iconDisk.stopStepping()
+
+        // Скан закончился, пока активити пересоздавалась (смена темы посреди
+        // скана) — забираем готовый результат из памяти и показываем
+        if (ScanMemory.pendingShow) {
+            ScanMemory.pendingShow = false
+            synchronized(ScanMemory) {
+                userAppsCache.clear()
+                ScanMemory.userApps?.let { userAppsCache.addAll(it) }
+                systemAppsCache.clear()
+                ScanMemory.systemApps?.let { systemAppsCache.addAll(it) }
+                showUser = ScanMemory.showUser
+                showSystem = ScanMemory.showSystem
+            }
+            clearList = userAppsCache + systemAppsCache
+            refreshDisplay()
+            updateStorageStats()
+            updateCacheStats()
+            StatsStore.recordSnapshot(this, clearList.filter { it.cacheBytes > 0 })
+            BadgeHelper.update(this, clearList.sumOf { it.cacheBytes })
+            setStatus("Приложений с кэшем: ${clearList.size}")
+            startStatusTimeout(SCAN_STATUS_TIMEOUT_MS)
+        }
 
         if (pendingClear && Settings.canDrawOverlays(this)) {
             pendingClear = false
@@ -888,12 +942,15 @@ class MainActivity : AppCompatActivity() {
         toPct: Int,
         fromBytes: Long,
         toBytes: Long,
-        totalBytes: Long
+        totalBytes: Long,
+        labelPct: Int? = null
     ) {
         ring.setProgressAnimated(toPct, ContextCompat.getColor(this, toneFor(toPct)))
 
-        // Процент в подписи
-        val pctAnim = ValueAnimator.ofInt(fromPct, toPct)
+        // Подпись можно вести по своей цифре: у кэша — честный процент от диска,
+        // у хранилища подпись совпадает с кольцом, там labelPct не передаётся
+        val shownPct = labelPct ?: toPct
+        val pctAnim = ValueAnimator.ofInt(fromPct, shownPct)
         pctAnim.duration = 900
         pctAnim.addUpdateListener(object : ValueAnimator.AnimatorUpdateListener {
             override fun onAnimationUpdate(animation: ValueAnimator) {
@@ -966,7 +1023,8 @@ class MainActivity : AppCompatActivity() {
                 ringCache, tvCachePercent, tvCacheUsed, null,
                 fromPct = 0, toPct = ringPercent,
                 fromBytes = 0L, toBytes = cacheBytes,
-                totalBytes = total
+                totalBytes = total,
+                labelPct = percent
             )
         } catch (_: Exception) {
             // Не удалось прочитать диск — оставляем прежние значения
@@ -1223,8 +1281,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (scanning) return
-        scanning = true
+        if (ScanMemory.scanInProgress) return
+        ScanMemory.scanInProgress = true
 
         // Волна бежит только по кнопке, чей скан запущен
         when (kind) {
@@ -1327,11 +1385,28 @@ class MainActivity : AppCompatActivity() {
                 Logger.log(this, Logger.Level.ERROR, "Скан упал: ${e.message}")
             }
 
+            // Результат готов: сначала кладём его в память вне активити.
+            // Если экран пересоздался посреди скана (смена темы) — данные
+            // не пропадут, новая активити заберёт их по флагу pendingShow
+            synchronized(ScanMemory) {
+                ScanMemory.userApps = freshUser
+                ScanMemory.systemApps = freshSystem
+                ScanMemory.showUser = showUser
+                ScanMemory.showSystem = showSystem
+                ScanMemory.hasData = true
+                ScanMemory.pendingShow = true
+            }
+
             // Результаты применяем в UI-потоке: интерфейс обновится мгновенно,
             // как только данные готовы — без заморозки
             runOnUiThread {
-                scanning = false
-                if (isDestroyed) return@runOnUiThread
+                ScanMemory.scanInProgress = false
+                if (isDestroyed) {
+                    // Экран мёртв — данные уже лежат в ScanMemory с флагом
+                    // pendingShow, их подберёт пересозданная активити
+                    return@runOnUiThread
+                }
+                ScanMemory.pendingShow = false
 
                 // Точки остановлены — дальше пишет финальный статус
                 stopScanDots()
